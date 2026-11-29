@@ -21,8 +21,8 @@
       <span class="brand-mark" aria-hidden="true"></span>
       <div class="brand-text">
         <h1 class="brand-name">simple_scheduler</h1>
-        <p class="brand-tag">People pools · recurring duty · stays in your browser</p>
         <p class="app-version" id="app-version" hidden></p>
+        <p class="brand-tag">People pools · recurring duty · stays in your browser</p>
       </div>
     </div>
     <nav class="app-nav" aria-label="Primary">
@@ -364,5 +364,37 @@
   </footer>
 
   <script type="module" src="js/app.js"></script>
+  <script>
+    const APP_REPO = "vicholz/simple_scheduler";
+
+    function renderAppVersion(sha) {
+      const el = document.querySelector("#app-version");
+      if (!el || !sha) return;
+      el.replaceChildren();
+      el.append("Version ");
+      const a = document.createElement("a");
+      a.href = "https://github.com/" + APP_REPO + "/commit/" + sha;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = sha.slice(0, 7);
+      a.title = "View the diff for this version";
+      el.appendChild(a);
+      el.hidden = false;
+    }
+
+    function loadAppVersion() {
+      fetch("https://api.github.com/repos/" + APP_REPO + "/commits/main")
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.status);
+          return res.json();
+        })
+        .then(function (commit) {
+          if (commit.sha) renderAppVersion(commit.sha);
+        })
+        .catch(function () {});
+    }
+
+    loadAppVersion();
+  </script>
 </body>
 </html>
