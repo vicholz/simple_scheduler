@@ -72,6 +72,26 @@ function stateWith(extra = {}) {
   return normalizeState(base);
 }
 
+test("the horizon lists every occurrence, not a 40-item preview", () => {
+  const spans = generateSpans(
+    schedule({
+      frequency: "weekly",
+      weekday: 6,
+      startDate: "2026-01-03",
+      horizonMonths: 12,
+      endDate: "",
+    })
+  );
+  const end = new Date(2026, 0, 3);
+  end.setMonth(end.getMonth() + 12);
+  let expected = 0;
+  for (let d = new Date(2026, 0, 3); d <= end; d.setDate(d.getDate() + 7)) expected += 1;
+  assert.ok(expected > 40);
+  assert.equal(spans.length, expected);
+  assert.equal(spans[0].date, "2026-01-03");
+  assert.equal(spans[spans.length - 1].date, "2027-01-02");
+});
+
 test("legacy monthly schedules stay on a day of the month", () => {
   const spans = generateSpans(
     schedule({
