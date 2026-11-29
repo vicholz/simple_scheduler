@@ -1,4 +1,5 @@
-import { parseIsoDate, peopleForSchedule, toIsoDate } from "./store.js";
+import { parseIsoDate, peopleForSchedule, poolsForSchedule, toIsoDate } from "./store.js";
+import { applyTitleTemplate, titleTokenValues } from "./title.js";
 
 /**
  * Generate occurrence dates for a schedule within its horizon.
@@ -389,26 +390,19 @@ export function rotationPhrase(schedule) {
 }
 
 /**
- * Build a map of eventTypeId -> sorted assignment dates with person ids
- * across all schedules (for consecutive-type avoidance).
+ * Previous assignments on this schedule only, used to avoid the same person twice in a row.
  */
-function typeHistory(state) {
-  const map = new Map();
-  for (const schedule of state.schedules) {
-    const typeId = schedule.eventTypeId;
-    if (!map.has(typeId)) map.set(typeId, []);
-    for (const a of schedule.assignments || []) {
-      map.get(typeId).push({
-        date: a.date,
-        personIds: [...(a.personIds || [])],
-        scheduleId: schedule.id,
-      });
-    }
+function scheduleHistory(state, scheduleId) {
+  const schedule = state.schedules.find((item) => item.id === scheduleId);
+  const list = [];
+  for (const assignment of schedule?.assignments || []) {
+    list.push({
+      date: assignment.date,
+      personIds: [...(assignment.personIds || [])],
+    });
   }
-  for (const list of map.values()) {
-    list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  }
-  return map;
+  list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return list;
 }
 
 /**
@@ -416,7 +410,7 @@ function typeHistory(state) {
  * Pool members are enough — extra people are optional.
  * Rotation advances once per block (one occurrence, or a span of days/weeks/…).
  * When avoidConsecutiveSameType is on, a person who covered the immediately
- * previous block of the same event type is skipped if alternatives exist.
+ * previous block of this schedule is skipped if alternatives exist.
  */
 export function autoAssignSchedule(state, scheduleId, { refill = false } = {}) {
   const schedule = state.schedules.find((s) => s.id === scheduleId);
@@ -438,19 +432,22 @@ export function autoAssignSchedule(state, scheduleId, { refill = false } = {}) {
     (schedule.assignments || []).map((a) => [a.date, [...(a.personIds || [])]])
   );
 
-  const history = typeHistory({
-    ...state,
-    schedules: state.schedules.map((s) =>
-      s.id === scheduleId
-        ? {
-            ...s,
-            assignments: refill
-              ? []
-              : s.assignments.filter((a) => !spans.some((span) => span.date === a.date)),
-          }
-        : s
-    ),
-  });
+  const history = scheduleHistory(
+    {
+      ...state,
+      schedules: state.schedules.map((s) =>
+        s.id === scheduleId
+          ? {
+              ...s,
+              assignments: refill
+                ? []
+                : s.assignments.filter((a) => !spans.some((span) => span.date === a.date)),
+            }
+          : s
+      ),
+    },
+    scheduleId
+  );
 
   const slots = schedule.slotsPerOccurrence || 1;
   const avoid = Boolean(schedule.avoidConsecutiveSameType);
@@ -465,7 +462,7 @@ export function autoAssignSchedule(state, scheduleId, { refill = false } = {}) {
       endDate: span.endDate && span.endDate !== span.date ? span.endDate : "",
       personIds,
     });
-    pushHistory(history, schedule.eventTypeId, span.date, personIds, schedule.id);
+    pushHistory(history, span.date, personIds);
   };
 
   for (const group of groups) {
@@ -482,9 +479,7 @@ export function autoAssignSchedule(state, scheduleId, { refill = false } = {}) {
     }
 
     const firstDate = group.spans[0].date;
-    const blocked = avoid
-      ? peopleOnPreviousSameType(history, schedule.eventTypeId, firstDate)
-      : new Set();
+    const blocked = avoid ? peopleOnPrevious(history, firstDate) : new Set();
     const picked = pickPeople(rotation, rotIndex, slots, blocked);
     rotIndex = picked.rotIndex;
     for (const span of group.spans) remember(span, [...picked.chosen]);
@@ -528,20 +523,39 @@ function pickPeople(rotation, rotIndex, slots, blocked) {
   return { chosen, rotIndex: index };
 }
 
-function pushHistory(history, typeId, date, personIds, scheduleId) {
-  if (!history.has(typeId)) history.set(typeId, []);
-  history.get(typeId).push({ date, personIds: [...personIds], scheduleId });
-  history.get(typeId).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+function pushHistory(history, date, personIds) {
+  history.push({ date, personIds: [...personIds] });
+  history.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
-function peopleOnPreviousSameType(history, typeId, date) {
-  const list = history.get(typeId) || [];
+function peopleOnPrevious(history, date) {
   let prev = null;
-  for (const entry of list) {
+  for (const entry of history) {
     if (entry.date < date) prev = entry;
     else break;
   }
   return new Set(prev ? prev.personIds : []);
+}
+
+export function eventTitle(state, schedule, assignment, index = 1) {
+  const peopleById = new Map((state.people || []).map((person) => [person.id, person]));
+  const people = (assignment?.personIds || [])
+    .map((id) => peopleById.get(id))
+    .filter(Boolean)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: "base", numeric: true }));
+  const pool = poolsForSchedule(state, schedule)
+    .map((item) => item.name)
+    .join(", ");
+  const values = titleTokenValues({
+    name: schedule.name,
+    people,
+    pool,
+    description: schedule.description || "",
+    date: assignment?.date || schedule.startDate || "",
+    endDate: assignment?.endDate || assignment?.date || schedule.startDate || "",
+    index,
+  });
+  return applyTitleTemplate(schedule.titleTemplate, values);
 }
 
 /**
@@ -549,35 +563,40 @@ function peopleOnPreviousSameType(history, typeId, date) {
  */
 export function allEvents(state) {
   const peopleById = new Map(state.people.map((p) => [p.id, p]));
-  const typeById = new Map(state.eventTypes.map((t) => [t.id, t]));
   const events = [];
 
   for (const schedule of state.schedules) {
-    const type = typeById.get(schedule.eventTypeId);
-    for (const a of schedule.assignments || []) {
+    const spans = generateSpans(schedule);
+    const indexByDate = new Map(spans.map((span, index) => [span.date, index + 1]));
+    const assignments = [...(schedule.assignments || [])].sort((a, b) =>
+      a.date < b.date ? -1 : a.date > b.date ? 1 : 0
+    );
+    assignments.forEach((a, fallbackIndex) => {
+      const index = indexByDate.get(a.date) || fallbackIndex + 1;
+      const people = (a.personIds || [])
+        .map((id) => peopleById.get(id))
+        .filter(Boolean)
+        .sort((left, right) =>
+          String(left.name || "").localeCompare(String(right.name || ""), undefined, {
+            sensitivity: "base",
+            numeric: true,
+          })
+        );
       events.push({
         date: a.date,
         endDate: a.endDate && a.endDate > a.date ? a.endDate : "",
         scheduleId: schedule.id,
         scheduleName: schedule.name,
-        eventTypeId: schedule.eventTypeId,
-        eventTypeName: type?.name || "Event",
-        description: type?.description || "",
-        color: type?.color || "#2f6f5e",
-        people: (a.personIds || [])
-          .map((id) => peopleById.get(id))
-          .filter(Boolean)
-          .sort((a, b) =>
-            String(a.name || "").localeCompare(String(b.name || ""), undefined, {
-              sensitivity: "base",
-              numeric: true,
-            })
-          ),
+        description: schedule.description || "",
+        color: schedule.color || "#2f6f5e",
+        title: eventTitle(state, schedule, a, index),
+        people,
         frequency: schedule.frequency,
         when: frequencyLabel(schedule),
         rotation: rotationPhrase(schedule),
+        index,
       });
-    }
+    });
   }
 
   events.sort((a, b) => {

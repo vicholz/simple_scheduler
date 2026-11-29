@@ -14,7 +14,9 @@ import {
   applyPeopleToSpan,
   rotationBucket,
   nthWeekdayOfMonth,
+  eventTitle,
 } from "../js/schedule.js";
+import { applyTitleTemplate, unknownTitleTokens, DEFAULT_TITLE_TEMPLATE } from "../js/title.js";
 import { exportIcs, importIcs } from "../js/ics.js";
 
 function person(id, name) {
@@ -343,7 +345,9 @@ test("saved schedules without the new fields still load", () => {
   assert.equal(sched.useDefaultPool, false);
   assert.equal(sched.assignments[0].endDate, "");
   assert.equal(sched.assignments[0].personIds[0], "a");
-  assert.equal(state.eventTypes[0].description, "");
+  assert.equal(sched.titleTemplate, "Host · ${name}");
+  assert.equal(sched.description, "");
+  assert.equal(state.eventTypes, undefined);
   assert.equal(state.pools[0].isDefault, false);
 });
 
@@ -359,14 +363,16 @@ test("renames carry through and removing a person keeps the assignment date", ()
   state = normalizeState({
     ...state,
     people: state.people.map((p) => (p.id === "a" ? { ...p, name: "Alicia" } : p)),
-    eventTypes: state.eventTypes.map((t) =>
-      t.id === "type-1" ? { ...t, name: "Greeter", description: "Meet people at the door" } : t
-    ),
+    schedules: state.schedules.map((s) => ({
+      ...s,
+      description: "Meet people at the door",
+      titleTemplate: "${name} — ${people}",
+    })),
     pools: state.pools.map((p) => (p.id === "pool-default" ? { ...p, name: "Hosts" } : p)),
   });
   const event = allEvents(state)[0];
   assert.equal(event.people.map((p) => p.name).join(", "), "Alicia, Bob");
-  assert.equal(event.eventTypeName, "Greeter");
+  assert.equal(event.title, "Duty — Alicia, Bob");
   assert.equal(event.description, "Meet people at the door");
   assert.equal(state.pools.find((p) => p.id === "pool-default").name, "Hosts");
   assert.equal(state.schedules[0].assignments[0].personIds[0], "a");
@@ -392,11 +398,60 @@ test("whole-month assignments export and import as multi-day events", () => {
   const ics = exportIcs(state);
   assert.match(ics, /DTSTART;VALUE=DATE:20260401/);
   assert.match(ics, /DTEND;VALUE=DATE:20260501/);
+  assert.match(ics, /SUMMARY:Host · Duty/);
   assert.match(ics, /Details: Opens up/);
 
-  const imported = importIcs(ics, normalizeState({ people: [], pools: [], eventTypes: [], schedules: [] }));
+  const imported = importIcs(ics, normalizeState({ people: [], pools: [], schedules: [] }));
   const row = imported.state.schedules[0].assignments[0];
   assert.equal(row.date, "2026-04-01");
   assert.equal(row.endDate, "2026-04-30");
-  assert.equal(imported.state.eventTypes.find((t) => t.name === "Host").description, "Opens up");
+  assert.equal(imported.state.schedules[0].description, "Opens up");
+  assert.equal(imported.state.eventTypes, undefined);
+});
+
+test("calendar titles use a safe token template", () => {
+  assert.equal(DEFAULT_TITLE_TEMPLATE, "${name}");
+  assert.equal(applyTitleTemplate("${name} — ${person}", { name: "Duty", person: "Alice" }), "Duty — Alice");
+  assert.equal(applyTitleTemplate("${name} ${nope}", { name: "Duty" }), "Duty ${nope}");
+  assert.deepEqual(unknownTitleTokens("${name} ${nope} ${name}"), ["nope"]);
+  assert.equal(applyTitleTemplate("${name + people}", { name: "Duty" }), "${name + people}");
+
+  const migrated = normalizeState({
+    people: [{ id: "a", name: "Alice" }],
+    pools: [{ id: "p", name: "Hosts", personIds: ["a"] }],
+    eventTypes: [{ id: "t", name: "Host", color: "#112233", description: "Opens up" }],
+    schedules: [
+      {
+        id: "s",
+        name: "Saturday host",
+        eventTypeId: "t",
+        poolIds: ["p"],
+        startDate: "2026-01-03",
+        weekday: 6,
+        frequency: "weekly",
+        horizonMonths: 1,
+        assignments: [{ date: "2026-01-03", personIds: ["a"] }],
+      },
+    ],
+  });
+  const schedule = migrated.schedules[0];
+  assert.equal(schedule.titleTemplate, "Host · ${name}");
+  assert.equal(schedule.description, "Opens up");
+  assert.equal(schedule.color, "#112233");
+  assert.equal(migrated.eventTypes, undefined);
+  const event = allEvents(migrated)[0];
+  assert.equal(event.title, "Host · Saturday host");
+  assert.equal(
+    eventTitle(migrated, schedule, schedule.assignments[0], 1),
+    "Host · Saturday host"
+  );
+
+  const custom = {
+    ...schedule,
+    titleTemplate: "${weekday} ${name}: ${people} (${count}) #${occurrence}",
+  };
+  assert.equal(
+    eventTitle(migrated, custom, schedule.assignments[0], 1),
+    "Saturday Saturday host: Alice (1) #1"
+  );
 });

@@ -1,7 +1,9 @@
 import { uid } from "./id.js";
+import { DEFAULT_TITLE_TEMPLATE } from "./title.js";
 
 export const STORAGE_KEY = "simple_scheduler:v1";
-export const APP_VERSION = 2;
+export const APP_VERSION = 3;
+export const DEFAULT_SCHEDULE_COLOR = "#2f6f5e";
 
 export const MONTH_MODES = [
   { value: "day", label: "A day of the month" },
@@ -74,11 +76,6 @@ export function emptyState() {
     version: APP_VERSION,
     people: [],
     pools: [],
-    eventTypes: [
-      { id: uid("etype"), name: "Host", color: "#3d5a80", description: "" },
-      { id: uid("etype"), name: "On-call", color: "#b45a2a", description: "" },
-      { id: uid("etype"), name: "Shift", color: "#2f6f5e", description: "" },
-    ],
     schedules: [],
   };
 }
@@ -135,42 +132,51 @@ export function normalizeState(input) {
     else seenDefault = true;
   }
 
-  const eventTypes = Array.isArray(input.eventTypes) && input.eventTypes.length
+  const eventTypes = Array.isArray(input.eventTypes)
     ? input.eventTypes
         .filter((e) => e && typeof e.name === "string" && e.name.trim())
         .map((e) => ({
-          id: String(e.id || uid("etype")),
+          id: String(e.id || ""),
           name: String(e.name).trim(),
           description: typeof e.description === "string" ? e.description.trim() : "",
-          color: typeof e.color === "string" ? e.color : "#2f6f5e",
+          color: normalizeColor(e.color, ""),
         }))
-    : base.eventTypes;
+    : [];
 
-  const eventTypeIds = new Set(eventTypes.map((e) => e.id));
   const poolIds = new Set(pools.map((p) => p.id));
 
   const schedules = Array.isArray(input.schedules)
     ? input.schedules
         .filter((s) => s && typeof s.name === "string" && s.name.trim())
-        .map((s) => normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes, pools))
+        .map((s) => normalizeSchedule(s, peopleIds, poolIds, eventTypes, pools))
     : [];
 
   return {
     version: APP_VERSION,
     people: people.slice().sort(byName),
     pools: pools.slice().sort(byName),
-    eventTypes: eventTypes.slice().sort(byName),
     schedules: schedules.slice().sort(byName),
   };
 }
 
-function normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes, pools) {
+function normalizeColor(value, fallback) {
+  return typeof value === "string" && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value)
+    ? value
+    : fallback;
+}
+
+function migratedTitle(scheduleName, typeName, explicit) {
+  if (typeof explicit === "string" && explicit.trim()) return explicit;
+  const type = String(typeName || "").trim();
+  const name = String(scheduleName || "").trim();
+  if (type && type !== name) return `${type.replace(/\$\{/g, "")} · \${name}`;
+  return DEFAULT_TITLE_TEMPLATE;
+}
+
+function normalizeSchedule(s, peopleIds, poolIds, eventTypes, pools) {
   const freqValues = new Set(FREQUENCIES.map((f) => f.value));
   const frequency = freqValues.has(s.frequency) ? s.frequency : "weekly";
-  const eventTypeId =
-    s.eventTypeId && eventTypeIds.has(String(s.eventTypeId))
-      ? String(s.eventTypeId)
-      : eventTypes[0]?.id || "";
+  const legacyType = eventTypes.find((type) => type.id && type.id === String(s.eventTypeId || ""));
 
   const monthModes = new Set(MONTH_MODES.map((m) => m.value));
   const rotationUnits = new Set(ROTATION_UNITS.map((u) => u.value));
@@ -180,7 +186,12 @@ function normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes, pool
   return {
     id: String(s.id || uid("sched")),
     name: String(s.name).trim(),
-    eventTypeId,
+    description:
+      typeof s.description === "string" && s.description.trim()
+        ? s.description.trim()
+        : legacyType?.description || "",
+    color: normalizeColor(s.color, "") || legacyType?.color || DEFAULT_SCHEDULE_COLOR,
+    titleTemplate: migratedTitle(s.name, legacyType?.name, s.titleTemplate),
     frequency,
     poolIds: Array.isArray(s.poolIds)
       ? s.poolIds.map(String).filter((id) => poolIds.has(id))
@@ -410,10 +421,6 @@ export function mergeStates(current, incoming, mode = "replace") {
   const pools = byId(next.pools);
   for (const p of incomingNorm.pools) pools.set(p.id, p);
   next.pools = [...pools.values()];
-
-  const types = byId(next.eventTypes);
-  for (const t of incomingNorm.eventTypes) types.set(t.id, t);
-  next.eventTypes = [...types.values()];
 
   const schedules = byId(next.schedules);
   for (const s of incomingNorm.schedules) schedules.set(s.id, s);
