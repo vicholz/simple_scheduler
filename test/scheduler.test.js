@@ -1,0 +1,342 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  normalizeState,
+  describeEligibility,
+  removePerson,
+  peopleForSchedule,
+} from "../js/store.js";
+import {
+  generateSpans,
+  autoAssignSchedule,
+  allEvents,
+  frequencyLabel,
+  applyPeopleToSpan,
+  rotationBucket,
+  nthWeekdayOfMonth,
+} from "../js/schedule.js";
+import { exportIcs, importIcs } from "../js/ics.js";
+
+function person(id, name) {
+  return { id, name, notes: "" };
+}
+
+function schedule(overrides = {}) {
+  return {
+    id: "sched-1",
+    name: "Duty",
+    eventTypeId: "type-1",
+    frequency: "weekly",
+    poolIds: [],
+    personIds: [],
+    useDefaultPool: false,
+    slotsPerOccurrence: 1,
+    startDate: "2026-01-03",
+    endDate: "",
+    avoidConsecutiveSameType: false,
+    weekday: 6,
+    daysOfMonth: [1, 15],
+    monthMode: "day",
+    monthDay: 1,
+    monthOrdinal: 1,
+    monthWeekday: 1,
+    seasonMonths: [2, 5, 8, 11],
+    yearMonth: 0,
+    yearDay: 1,
+    horizonMonths: 3,
+    rotationUnit: "occurrence",
+    rotationCount: 1,
+    assignments: [],
+    ...overrides,
+  };
+}
+
+function stateWith(extra = {}) {
+  const alice = person("a", "Alice");
+  const bob = person("b", "Bob");
+  const cara = person("c", "Cara");
+  const base = {
+    people: [alice, bob, cara],
+    pools: [
+      {
+        id: "pool-default",
+        name: "Weekend hosts",
+        isDefault: true,
+        personIds: ["a", "b", "c"],
+      },
+    ],
+    eventTypes: [{ id: "type-1", name: "Host", color: "#2f6f5e", description: "Opens up" }],
+    schedules: [],
+    ...extra,
+  };
+  return normalizeState(base);
+}
+
+test("legacy monthly schedules stay on a day of the month", () => {
+  const spans = generateSpans(
+    schedule({
+      frequency: "monthly",
+      startDate: "2026-01-01",
+      monthDay: 15,
+      horizonMonths: 3,
+      monthMode: undefined,
+    })
+  );
+  assert.deepEqual(
+    spans.map((s) => s.date),
+    ["2026-01-15", "2026-02-15", "2026-03-15"]
+  );
+  assert.equal(spans[0].endDate, spans[0].date);
+});
+
+test("monthly weekday pattern supports the 2nd Tuesday and the last Friday", () => {
+  assert.equal(nthWeekdayOfMonth(2026, 2, 2, 2).getDate(), 10);
+  assert.equal(nthWeekdayOfMonth(2026, 1, 5, -1).getDate(), 27);
+
+  const secondTuesday = generateSpans(
+    schedule({
+      frequency: "monthly",
+      monthMode: "nth_weekday",
+      monthOrdinal: 2,
+      monthWeekday: 2,
+      startDate: "2026-01-01",
+      horizonMonths: 3,
+    })
+  );
+  assert.deepEqual(
+    secondTuesday.map((s) => s.date),
+    ["2026-01-13", "2026-02-10", "2026-03-10"]
+  );
+
+  const lastFriday = generateSpans(
+    schedule({
+      frequency: "monthly",
+      monthMode: "nth_weekday",
+      monthOrdinal: -1,
+      monthWeekday: 5,
+      startDate: "2026-11-01",
+      horizonMonths: 2,
+    })
+  );
+  assert.equal(lastFriday[0].date, "2026-11-27");
+  assert.equal(frequencyLabel({ frequency: "monthly", monthMode: "nth_weekday", monthOrdinal: -1, monthWeekday: 5 }), "Monthly · last Friday");
+});
+
+test("whole-month events cover the month instead of a single day", () => {
+  const spans = generateSpans(
+    schedule({
+      frequency: "monthly",
+      monthMode: "whole_month",
+      startDate: "2026-03-10",
+      horizonMonths: 2,
+    })
+  );
+  assert.deepEqual(spans, [
+    { date: "2026-03-10", endDate: "2026-03-31" },
+    { date: "2026-04-01", endDate: "2026-04-30" },
+    { date: "2026-05-01", endDate: "2026-05-10" },
+  ]);
+});
+
+test("a checked pool is enough, including when those people are already on another schedule", () => {
+  const first = schedule({
+    id: "other",
+    name: "Other",
+    personIds: ["a"],
+    assignments: [{ date: "2026-01-03", personIds: ["a"] }],
+    avoidConsecutiveSameType: true,
+  });
+  const second = schedule({
+    id: "this",
+    name: "This",
+    poolIds: ["pool-default"],
+    personIds: [],
+    avoidConsecutiveSameType: true,
+    horizonMonths: 1,
+  });
+  let state = stateWith({ schedules: [first, second] });
+  state = autoAssignSchedule(state, "this", { refill: true });
+  const assigned = state.schedules.find((s) => s.id === "this").assignments;
+  assert.ok(assigned.length > 1);
+  assert.ok(assigned.every((a) => a.personIds.length === 1));
+  const names = new Set(assigned.flatMap((a) => a.personIds));
+  assert.ok(names.has("a"), "Alice is not skipped just because another schedule uses her");
+});
+
+test("the default pool alone schedules its members", () => {
+  let state = stateWith({
+    schedules: [
+      schedule({
+        useDefaultPool: true,
+        personIds: [],
+        poolIds: [],
+        horizonMonths: 1,
+      }),
+    ],
+  });
+  const summary = describeEligibility(state, state.schedules[0]);
+  assert.match(summary.note, /Checking it is enough/);
+  assert.equal(summary.tone, "ok");
+  assert.deepEqual(
+    peopleForSchedule(state, state.schedules[0]).map((p) => p.id),
+    ["a", "b", "c"]
+  );
+  state = autoAssignSchedule(state, "sched-1", { refill: true });
+  const rows = state.schedules[0].assignments;
+  assert.ok(rows.length >= 4);
+  assert.ok(rows.every((row) => row.personIds.length === 1));
+});
+
+test("an empty default pool is why extra people are still needed", () => {
+  const state = stateWith({
+    pools: [{ id: "pool-default", name: "Weekend hosts", isDefault: true, personIds: [] }],
+    schedules: [schedule({ useDefaultPool: true, personIds: [], poolIds: ["pool-default"] })],
+  });
+  const summary = describeEligibility(state, state.schedules[0]);
+  assert.equal(summary.people.length, 0);
+  assert.match(summary.note, /has no one in it/);
+  assert.match(summary.note, /not because the pool is used on another event/);
+  const next = autoAssignSchedule(state, "sched-1", { refill: true });
+  assert.deepEqual(next.schedules[0].assignments, []);
+});
+
+test("rotation keeps one person on every weekly date in a month, then moves on", () => {
+  let state = stateWith({
+    schedules: [
+      schedule({
+        useDefaultPool: true,
+        rotationUnit: "month",
+        rotationCount: 1,
+        horizonMonths: 3,
+      }),
+    ],
+  });
+  state = autoAssignSchedule(state, "sched-1", { refill: true });
+  const rows = state.schedules[0].assignments;
+  const who = (date) => rows.find((row) => row.date === date).personIds[0];
+  for (const date of ["2026-01-03", "2026-01-10", "2026-01-17", "2026-01-24", "2026-01-31"]) {
+    assert.equal(who(date), "a", date);
+    assert.equal(rotationBucket(date, state.schedules[0]), rotationBucket("2026-01-03", state.schedules[0]));
+  }
+  for (const date of ["2026-02-07", "2026-02-14", "2026-02-28"]) {
+    assert.equal(who(date), "b", date);
+  }
+  assert.equal(who("2026-03-07"), "c");
+  assert.notEqual(who("2026-01-03"), who("2026-02-07"));
+});
+
+test("a longer block rotates once per block and can cover several people", () => {
+  let state = stateWith({
+    people: [person("a", "Alice"), person("b", "Bob"), person("c", "Cara"), person("d", "Diego")],
+    pools: [{ id: "pool-default", name: "Crew", isDefault: true, personIds: ["a", "b", "c", "d"] }],
+    schedules: [
+      schedule({
+        useDefaultPool: true,
+        slotsPerOccurrence: 2,
+        rotationUnit: "month",
+        rotationCount: 2,
+        horizonMonths: 4,
+      }),
+    ],
+  });
+  state = autoAssignSchedule(state, "sched-1", { refill: true });
+  const who = (date) =>
+    state.schedules[0].assignments.find((row) => row.date === date).personIds.join(",");
+  assert.equal(who("2026-01-03"), "a,b");
+  assert.equal(who("2026-02-07"), "a,b");
+  assert.equal(who("2026-03-07"), "c,d");
+});
+
+test("assigning a span covers every occurrence in that stretch", () => {
+  const sched = schedule({ horizonMonths: 3, useDefaultPool: true });
+  const applied = applyPeopleToSpan(sched, [], "2026-02-01", 1, "month", ["b", "c"]);
+  assert.equal(applied.matched, 4);
+  assert.ok(applied.assignments.every((row) => row.personIds.join() === "b,c"));
+  assert.deepEqual(
+    applied.assignments.map((row) => row.date),
+    ["2026-02-07", "2026-02-14", "2026-02-21", "2026-02-28"]
+  );
+});
+
+test("saved schedules without the new fields still load", () => {
+  const state = normalizeState({
+    people: [{ id: "a", name: "Alice" }],
+    pools: [{ id: "p", name: "Crew", personIds: ["a"] }],
+    eventTypes: [{ id: "t", name: "Host", color: "#111" }],
+    schedules: [
+      {
+        id: "s",
+        name: "Old",
+        eventTypeId: "t",
+        frequency: "monthly",
+        poolIds: ["p"],
+        personIds: [],
+        startDate: "2026-01-01",
+        monthDay: 4,
+        assignments: [{ date: "2026-01-04", personIds: ["a"] }],
+      },
+    ],
+  });
+  const sched = state.schedules[0];
+  assert.equal(sched.monthMode, "day");
+  assert.equal(sched.rotationUnit, "occurrence");
+  assert.equal(sched.useDefaultPool, false);
+  assert.equal(sched.assignments[0].endDate, "");
+  assert.equal(sched.assignments[0].personIds[0], "a");
+  assert.equal(state.eventTypes[0].description, "");
+  assert.equal(state.pools[0].isDefault, false);
+});
+
+test("renames carry through and removing a person keeps the assignment date", () => {
+  let state = stateWith({
+    schedules: [
+      schedule({
+        personIds: ["a", "b"],
+        assignments: [{ date: "2026-01-03", personIds: ["a", "b"] }],
+      }),
+    ],
+  });
+  state = normalizeState({
+    ...state,
+    people: state.people.map((p) => (p.id === "a" ? { ...p, name: "Alicia" } : p)),
+    eventTypes: state.eventTypes.map((t) =>
+      t.id === "type-1" ? { ...t, name: "Greeter", description: "Meet people at the door" } : t
+    ),
+    pools: state.pools.map((p) => (p.id === "pool-default" ? { ...p, name: "Hosts" } : p)),
+  });
+  const event = allEvents(state)[0];
+  assert.equal(event.people.map((p) => p.name).join(", "), "Alicia, Bob");
+  assert.equal(event.eventTypeName, "Greeter");
+  assert.equal(event.description, "Meet people at the door");
+  assert.equal(state.pools.find((p) => p.id === "pool-default").name, "Hosts");
+  assert.equal(state.schedules[0].assignments[0].personIds[0], "a");
+
+  state = removePerson(state, "a");
+  const row = state.schedules[0].assignments[0];
+  assert.equal(row.date, "2026-01-03");
+  assert.deepEqual(row.personIds, ["b"]);
+  assert.equal(state.pools[0].personIds.includes("a"), false);
+});
+
+test("whole-month assignments export and import as multi-day events", () => {
+  const state = stateWith({
+    schedules: [
+      schedule({
+        frequency: "monthly",
+        monthMode: "whole_month",
+        startDate: "2026-04-01",
+        assignments: [{ date: "2026-04-01", endDate: "2026-04-30", personIds: ["a"] }],
+      }),
+    ],
+  });
+  const ics = exportIcs(state);
+  assert.match(ics, /DTSTART;VALUE=DATE:20260401/);
+  assert.match(ics, /DTEND;VALUE=DATE:20260501/);
+  assert.match(ics, /Details: Opens up/);
+
+  const imported = importIcs(ics, normalizeState({ people: [], pools: [], eventTypes: [], schedules: [] }));
+  const row = imported.state.schedules[0].assignments[0];
+  assert.equal(row.date, "2026-04-01");
+  assert.equal(row.endDate, "2026-04-30");
+  assert.equal(imported.state.eventTypes.find((t) => t.name === "Host").description, "Opens up");
+});
