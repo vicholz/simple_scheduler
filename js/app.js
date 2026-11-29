@@ -1318,12 +1318,8 @@ function renderSchedules() {
   const poolPeople = peopleForSchedule(state.data, s);
   const blockMode = (s.rotationUnit || "occurrence") !== "occurrence";
 
-  let shown = 0;
-  const limit = 40;
   for (const group of groups) {
-    if (shown >= limit) break;
-    const visible = group.spans.slice(0, limit - shown);
-    shown += visible.length;
+    const visible = group.spans;
     const sets = visible.map((span) => byDate.get(span.date)?.personIds || []);
     const same = sets.every((ids) => ids.join("|") === sets[0].join("|"));
     const selected = new Set(same ? sets[0] : sets.flat());
@@ -1381,12 +1377,6 @@ function renderSchedules() {
     });
     row.appendChild(select);
     assignList.appendChild(row);
-  }
-  if (spans.length > shown) {
-    const more = document.createElement("p");
-    more.className = "empty-hint";
-    more.textContent = `Showing first ${shown} of ${spans.length}. Export ICS for the full set.`;
-    assignList.appendChild(more);
   }
   refreshEligibility();
 }
@@ -1496,7 +1486,7 @@ function renderCalendar() {
   empty.hidden = events.length > 0;
 
   let currentMonth = "";
-  for (const ev of events.slice(0, 80)) {
+  for (const ev of events) {
     const monthKey = ev.date.slice(0, 7);
     if (monthKey !== currentMonth) {
       currentMonth = monthKey;
