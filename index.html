@@ -37,7 +37,10 @@
     </div>
   </header>
 
-  <p id="global-status" class="global-status" role="status" aria-live="polite" hidden></p>
+  <div id="global-status" class="toast" role="status" aria-live="polite" hidden>
+    <span id="global-status-text"></span>
+    <button type="button" class="toast-close" id="global-status-close" aria-label="Dismiss message">×</button>
+  </div>
 
   <main id="main" class="app-main">
     <!-- People -->
@@ -59,7 +62,7 @@
     <section id="view-pools" class="view" aria-labelledby="pools-heading" hidden>
       <div class="view-intro">
         <h2 id="pools-heading">Pools &amp; event types</h2>
-        <p>Pools are reusable groups. Event types power the “avoid consecutive same type” rule.</p>
+        <p>Pools are reusable groups. Mark one as the default so a schedule can use it without picking people again. Event types can be renamed, and an optional description shows on the calendar.</p>
       </div>
 
       <div class="split-panels">
@@ -76,12 +79,18 @@
 
         <div>
           <h3 class="panel-title">Event types</h3>
-          <form id="etype-form" class="inline-form etype-form" autocomplete="off">
-            <label class="sr-only" for="etype-name">Event type</label>
-            <input id="etype-name" type="text" maxlength="60" placeholder="e.g. Host, On-call…" required />
-            <label class="sr-only" for="etype-color">Color</label>
-            <input id="etype-color" type="color" value="#2f6f5e" title="Color" />
-            <button type="submit" class="btn btn-primary">Add</button>
+          <form id="etype-form" class="etype-form" autocomplete="off">
+            <div class="inline-form">
+              <label class="sr-only" for="etype-name">Event type</label>
+              <input id="etype-name" type="text" maxlength="60" placeholder="e.g. Host, On-call…" required />
+              <label class="sr-only" for="etype-color">Color</label>
+              <input id="etype-color" type="color" value="#2f6f5e" title="Color" />
+              <button type="submit" class="btn btn-primary">Add</button>
+            </div>
+            <label class="block-label" for="etype-desc">
+              Description <span class="opt">(optional)</span>
+              <input id="etype-desc" type="text" maxlength="200" placeholder="Shown on the calendar for events of this type" />
+            </label>
           </form>
           <ul id="etype-list" class="stack-list"></ul>
         </div>
@@ -92,7 +101,7 @@
     <section id="view-schedules" class="view" aria-labelledby="schedules-heading" hidden>
       <div class="view-intro">
         <h2 id="schedules-heading">Schedules</h2>
-        <p>Create recurring schedules, attach pools or people, then generate assignments.</p>
+        <p>Create a recurring schedule, check the default pool or another pool, then fill assignments. Extra people are optional. Rotation can cover a stretch of days, weeks, months, or longer before the next people take over.</p>
       </div>
 
       <div class="toolbar-row">
@@ -115,13 +124,14 @@
             <label>
               Event type
               <select name="eventTypeId"></select>
+              <span id="event-type-note" class="hint"></span>
             </label>
             <label>
               Frequency
               <select name="frequency"></select>
             </label>
             <label>
-              People per occurrence
+              <span id="slots-label">People per occurrence</span>
               <input name="slotsPerOccurrence" type="number" min="1" max="50" />
             </label>
             <label>
@@ -136,6 +146,15 @@
               Horizon (months)
               <input name="horizonMonths" type="number" min="1" max="60" />
             </label>
+            <label>
+              Rotation
+              <select name="rotationUnit"></select>
+            </label>
+            <label>
+              Block length
+              <input name="rotationCount" type="number" min="1" max="3650" />
+            </label>
+            <p id="rotation-hint" class="hint span-2"></p>
             <label class="check-line span-2">
               <input name="avoidConsecutive" type="checkbox" />
               Avoid scheduling the same person for this event type twice in a row
@@ -169,7 +188,35 @@
               </label>
             </div>
 
-            <div data-freq="monthly,quarterly,seasonally" hidden>
+            <div data-freq="monthly" hidden>
+              <label>
+                Monthly pattern
+                <select name="monthMode"></select>
+              </label>
+              <div data-month-mode="nth_weekday" class="inline-pair" hidden>
+                <label>
+                  Which
+                  <select name="monthOrdinal"></select>
+                </label>
+                <label>
+                  Weekday
+                  <select name="monthWeekday">
+                    <option value="0">Sunday</option>
+                    <option value="1">Monday</option>
+                    <option value="2">Tuesday</option>
+                    <option value="3">Wednesday</option>
+                    <option value="4">Thursday</option>
+                    <option value="5">Friday</option>
+                    <option value="6">Saturday</option>
+                  </select>
+                </label>
+              </div>
+              <p data-month-mode="whole_month" class="hint" hidden>
+                One assignment covers each month, from the first day through the last. A schedule that starts or ends mid-month covers only the days inside its range.
+              </p>
+            </div>
+
+            <div data-freq="monthly,quarterly,seasonally" data-month-day="true" hidden>
               <label>
                 Day of month
                 <input name="monthDay" type="number" min="1" max="31" />
@@ -210,17 +257,23 @@
           <div class="split-panels">
             <div>
               <h3 class="panel-title">Pools on this schedule</h3>
+              <label class="check-line" id="default-pool-line">
+                <input name="useDefaultPool" type="checkbox" />
+                <span id="default-pool-text">Default pool</span>
+              </label>
+              <p id="default-pool-note" class="callout"></p>
               <div id="sched-pools" class="check-grid"></div>
             </div>
             <div>
-              <h3 class="panel-title">Extra people</h3>
+              <h3 class="panel-title">Extra people <span class="opt">(optional)</span></h3>
+              <p class="hint">Only if you need someone who is not already in a checked pool. Checking the default pool, or any other pool, is enough.</p>
               <div id="sched-people" class="check-grid"></div>
             </div>
           </div>
 
           <div class="form-actions">
             <button type="submit" class="btn btn-primary">Save schedule</button>
-            <button type="button" class="btn btn-secondary" id="btn-generate">Fill empty assignments</button>
+            <button type="button" class="btn btn-secondary" id="btn-generate">Fill from pool</button>
             <button type="button" class="btn btn-ghost" id="btn-regenerate">Regenerate all</button>
             <button type="button" class="btn btn-ghost" id="btn-clear-assignments">Clear assignments</button>
           </div>
@@ -230,6 +283,27 @@
           <div class="assignments-head">
             <h3>Assignments</h3>
             <p id="assignment-meta" class="hint"></p>
+          </div>
+          <div id="span-tool" class="span-tool">
+            <p class="field-label">Assign people to a span</p>
+            <div class="span-tool-row">
+              <label>
+                Start
+                <input id="span-start" type="date" />
+              </label>
+              <label>
+                Length
+                <input id="span-count" type="number" min="1" max="3650" value="1" />
+              </label>
+              <label>
+                Unit
+                <select id="span-unit"></select>
+              </label>
+            </div>
+            <label class="block-label" for="span-people">People for this span</label>
+            <select id="span-people" multiple size="4" aria-label="People for this span"></select>
+            <button type="button" class="btn btn-secondary" id="btn-assign-span">Assign span</button>
+            <p class="hint">Puts the same people on every occurrence in that stretch — any number of days, weeks, months, quarters, seasons, or years. Filling from the pool uses the rotation setting above to do the same thing automatically.</p>
           </div>
           <div id="assignment-list" class="assignment-list"></div>
         </div>

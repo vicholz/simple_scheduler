@@ -31,11 +31,15 @@ export function exportIcs(state) {
       const description = [
         `Schedule: ${schedule.name}`,
         `Event type: ${type?.name || "Event"}`,
+        type?.description ? `Details: ${type.description}` : "",
         names.length ? `People: ${names.join(", ")}` : "People: (unassigned)",
         `simple_scheduler id: ${schedule.id}`,
-      ].join("\\n");
+      ]
+        .filter(Boolean)
+        .join("\n");
 
-      const dtEnd = nextDayIso(a.date);
+      const inclusiveEnd = a.endDate && isIsoDate(a.endDate) && a.endDate >= a.date ? a.endDate : a.date;
+      const dtEnd = nextDayIso(inclusiveEnd);
       lines.push("BEGIN:VEVENT");
       lines.push(`UID:${schedule.id}-${a.date}@simple_scheduler`);
       lines.push(`DTSTAMP:${stamp}`);
@@ -108,15 +112,23 @@ export function importIcs(icsText, currentState) {
         avoidConsecutiveSameType: false,
         weekday: 1,
         daysOfMonth: [1, 15],
+        monthMode: "day",
         monthDay: 1,
+        monthOrdinal: 1,
+        monthWeekday: 1,
         seasonMonths: [2, 5, 8, 11],
         yearMonth: 0,
         yearDay: 1,
         horizonMonths: 12,
+        rotationUnit: "occurrence",
+        rotationCount: 1,
+        useDefaultPool: false,
         assignments: [],
       };
       schedulesByKey.set(key, schedule);
     }
+
+    if (ev.details && !type.description) type.description = ev.details;
 
     const personIds = [];
     for (const name of ev.peopleNames) {
@@ -140,8 +152,11 @@ export function importIcs(icsText, currentState) {
     if (existing) {
       const set = new Set([...existing.personIds, ...personIds]);
       existing.personIds = [...set];
+      if (ev.endDate && (!existing.endDate || ev.endDate > existing.endDate)) {
+        existing.endDate = ev.endDate;
+      }
     } else {
-      schedule.assignments.push({ date, personIds });
+      schedule.assignments.push({ date, endDate: ev.endDate || "", personIds });
     }
     imported += 1;
   }
@@ -172,17 +187,26 @@ function parseIcsEvents(text) {
     const summary = fields.SUMMARY || "";
     const description = fields.DESCRIPTION || "";
     const category = (fields.CATEGORIES || "").split(",")[0].trim();
+    const endExclusive = icsDateToIso(fields.DTEND || "");
+    let endDate = "";
+    if (endExclusive && endExclusive > date) {
+      const inclusive = prevDayIso(endExclusive);
+      if (inclusive > date) endDate = inclusive;
+    }
 
     const peopleNames = extractPeople(summary, description);
     const scheduleName = extractScheduleName(summary, description) || summary.split("—")[0].split(":")[0].trim();
+    const detailsMatch = description.match(/Details:\s*([^\n]+)/i);
 
     events.push({
       date,
+      endDate,
       summary,
       description,
       category,
       peopleNames,
       scheduleName,
+      details: detailsMatch ? detailsMatch[1].trim() : "",
     });
   }
   return events;
@@ -240,6 +264,12 @@ function compactDate(iso) {
 function nextDayIso(iso) {
   const d = parseIsoDate(iso);
   d.setDate(d.getDate() + 1);
+  return toIsoDate(d);
+}
+
+function prevDayIso(iso) {
+  const d = parseIsoDate(iso);
+  d.setDate(d.getDate() - 1);
   return toIsoDate(d);
 }
 

@@ -6,13 +6,31 @@ Browser-only people scheduler. Vanilla HTML, CSS, and JavaScript — no build st
 
 ## Features
 
-- **People** — add and manage everyone who can be scheduled
-- **Pools** — reusable groups of people you can attach to schedules
-- **Event types** — label duties (Host, On-call, …) and optionally **avoid scheduling the same person for the same event type twice in a row**
+- **People** — add, rename, and remove everyone who can be scheduled. Enter in the name box adds someone and keeps the cursor there for the next name. Opening the People tab focuses that box. A rename shows up on every schedule and assignment. Removing someone takes them off pools and assignments, and leaves the date with whoever is still on it.
+- **Status** — confirmation messages sit over the page, close with the ×, and disappear on their own after 10 seconds. They do not move the page.
+- **Pools** — reusable groups. Check people to add them, uncheck to remove them. Rename a pool in place. Mark one pool as the **default**.
+- **Event types** — name, color, and an optional description. Editing the name or description updates every existing event of that type. You can still **avoid scheduling the same person for the same event type twice in a row**.
 - **Schedules** — weekly, 2× / month, monthly, quarterly, seasonally, or yearly
-- **Assignments** — auto-fill from pools/people, then tweak per date
-- **Calendar** — upcoming assignments across every schedule
+- **Monthly patterns** — a day of the month (the 15th), a weekday (the 2nd Tuesday, the last Friday), or the **whole month**
+- **Default pool** — check it on a schedule and its members are eligible. Extra people are optional, and only for someone who is not already in a checked pool.
+- **Rotation** — every occurrence, or the same people for any number of days, weeks, months, quarters, seasons, or years, then the next people in the pool
+- **Span assign** — put one or more people on every occurrence in a stretch (for example all the weekly dates in a month)
+- **Calendar** — upcoming assignments across every schedule, including multi-day spans
 - **Import / export** — JSON (replace or merge) and calendar **ICS**
+
+Older saved data still loads. Schedules that predate these options stay a single day of the month, rotate every occurrence, and do not use the default pool until you turn that on.
+
+## Default pool
+
+Checking **Default pool** (or any other pool) is enough to fill a schedule. You do not also have to tick those people under Extra people.
+
+Someone is left out only when the pool itself has no members. Being on another event does not remove them. If the pool is empty, the schedule says so and tells you to add members or pick extra people.
+
+## Tests
+
+```bash
+node --test
+```
 
 ## Open locally
 
