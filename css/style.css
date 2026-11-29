@@ -763,6 +763,14 @@ select:disabled {
   margin-top: 0.2rem;
 }
 
+.cal-google {
+  display: inline-block;
+  margin-top: 0.35rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 .data-summary {
   color: var(--ink-muted);
 }

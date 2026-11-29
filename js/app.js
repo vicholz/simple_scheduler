@@ -31,10 +31,18 @@ import {
 } from "./schedule.js";
 import { exportIcs, importIcs } from "./ics.js";
 import { DEFAULT_TITLE_TEMPLATE, unknownTitleTokens } from "./title.js";
+import { compressToBase64, decompressFromBase64, shareBundle } from "./share.js";
+import {
+  GOOGLE_CALENDAR_IMPORT_URL,
+  googleCalendarTemplateUrl,
+  insertGoogleEvents,
+  loadGoogleClientId,
+  saveGoogleClientId,
+} from "./google.js";
 
 const state = {
   data: loadState(),
-  view: "people",
+  view: "calendar",
   activeScheduleId: null,
   status: "",
   editingPersonId: null,
@@ -91,6 +99,8 @@ function init() {
   maybeLoadDemo();
   render();
   if (state.view === "people") focusPersonInput();
+  maybeOfferShare();
+  refreshGoogleInsertButton();
 }
 
 function initSpanUnits() {
@@ -148,6 +158,10 @@ function bindGlobal() {
   $("#btn-regenerate").addEventListener("click", () => onGenerate(true));
   $("#btn-clear-assignments").addEventListener("click", onClearAssignments);
   $("#btn-assign-span").addEventListener("click", onAssignSpan);
+  $("#btn-share").addEventListener("click", onShare);
+  $("#btn-google-ics").addEventListener("click", onGoogleIcsImport);
+  $("#btn-google-insert").addEventListener("click", onGoogleInsert);
+  $("#btn-save-google-id").addEventListener("click", onSaveGoogleClientId);
 
   // Data
   $("#btn-export-json").addEventListener("click", onExportJson);
@@ -699,10 +713,124 @@ function onExportJson() {
 }
 
 function onExportIcs() {
+  downloadIcs();
+  flash("Calendar ICS exported.");
+}
+
+function downloadIcs() {
   const body = exportIcs(state.data);
   const blob = new Blob([body], { type: "text/calendar;charset=utf-8" });
   downloadBlob(`simple_scheduler-${todayIso()}.ics`, blob);
-  flash("Calendar ICS exported.");
+}
+
+function onGoogleIcsImport() {
+  if (!state.data.schedules.some((schedule) => (schedule.assignments || []).length)) {
+    alert("Nothing to export yet. Fill a schedule first.");
+    return;
+  }
+  downloadIcs();
+  window.open(GOOGLE_CALENDAR_IMPORT_URL, "_blank", "noopener");
+  flash(
+    "ICS downloaded. On the Google Calendar page, choose Import and pick that file. This site cannot offer a subscribe link, because the schedule is not on a server."
+  );
+}
+
+async function onShare() {
+  const schedule = activeSchedule() || state.data.schedules[0];
+  if (!schedule) {
+    alert("Create a schedule before sharing.");
+    return;
+  }
+  try {
+    const packed = await compressToBase64(shareBundle(state.data, schedule));
+    const url = new URL(location.href);
+    url.hash = "";
+    url.searchParams.set("data", packed);
+    const link = url.toString();
+    await navigator.clipboard.writeText(link);
+    const extra = link.length > 8000 ? " The link is long; if it fails to open, use Export JSON." : "";
+    flash(`Share link for “${schedule.name}” copied.${extra}`);
+  } catch {
+    flash("Could not copy the share link.");
+  }
+}
+
+async function maybeOfferShare() {
+  const params = new URLSearchParams(location.search);
+  const data = params.get("data");
+  if (!data) return;
+  let payload;
+  try {
+    payload = await decompressFromBase64(data);
+  } catch {
+    clearShareParam();
+    flash("That share link could not be read.");
+    return;
+  }
+  const bundle = normalizeState({
+    people: payload.people || [],
+    pools: payload.pools || [],
+    schedules: payload.schedule ? [payload.schedule] : payload.schedules || [],
+  });
+  const schedule = bundle.schedules[0];
+  clearShareParam();
+  if (!schedule) {
+    flash("That share link has no schedule.");
+    return;
+  }
+  const ok = confirm(
+    `Import shared schedule “${schedule.name}”? Your other people, pools, and schedules stay. Matching ids are updated.`
+  );
+  if (!ok) {
+    flash("Share link dismissed.");
+    return;
+  }
+  const next = mergeStates(state.data, bundle, "merge");
+  state.activeScheduleId = schedule.id;
+  state.view = "calendar";
+  commit(next, `Imported “${schedule.name}” from the share link.`);
+}
+
+function clearShareParam() {
+  const url = new URL(location.href);
+  url.searchParams.delete("data");
+  history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
+function refreshGoogleInsertButton() {
+  const button = $("#btn-google-insert");
+  if (!button) return;
+  button.hidden = !loadGoogleClientId();
+}
+
+function onSaveGoogleClientId() {
+  const id = saveGoogleClientId($("#google-client-id").value);
+  refreshGoogleInsertButton();
+  flash(id ? "Google client ID saved on this browser." : "Google client ID cleared.");
+}
+
+async function onGoogleInsert() {
+  const clientId = loadGoogleClientId();
+  const events = allEvents(state.data)
+    .filter((event) => (event.endDate || event.date) >= todayIso())
+    .map((event) => ({
+      title: event.title,
+      date: event.date,
+      endDate: event.endDate || event.date,
+      details: [event.description, event.people.map((person) => person.name).join(", ")]
+        .filter(Boolean)
+        .join("\n"),
+    }));
+  if (!events.length) {
+    alert("Nothing upcoming to add.");
+    return;
+  }
+  try {
+    const added = await insertGoogleEvents(clientId, events);
+    flash(`Added ${added} event(s) to Google Calendar.`);
+  } catch (err) {
+    flash(err.message || "Could not add events to Google Calendar.");
+  }
 }
 
 async function onCopyJson() {
@@ -1397,12 +1525,32 @@ function renderCalendar() {
       ev.rotation && ev.rotation !== "Rotates every occurrence" ? `${when} · ${ev.rotation}` : when;
     item.querySelector(".cal-desc").textContent = ev.description || "";
     item.querySelector(".cal-people").textContent = people;
+    const google = document.createElement("a");
+    google.className = "cal-google";
+    google.href = googleCalendarTemplateUrl({
+      title: ev.title || ev.scheduleName,
+      date: ev.date,
+      endDate: ev.endDate || ev.date,
+      details: [ev.description, people !== "Unassigned" ? people : ""]
+        .filter(Boolean)
+        .join("\n"),
+    });
+    google.target = "_blank";
+    google.rel = "noopener";
+    google.textContent = "Add to Google Calendar";
+    item.querySelector(".cal-body").appendChild(google);
     list.appendChild(item);
   }
 }
 
 function renderData() {
   $("#data-summary").textContent = `${state.data.people.length} people · ${state.data.pools.length} pools · ${state.data.schedules.length} schedules`;
+  const input = $("#google-client-id");
+  if (input && !input.dataset.ready) {
+    input.value = loadGoogleClientId();
+    input.dataset.ready = "1";
+  }
+  refreshGoogleInsertButton();
 }
 
 function formatDisplayDate(iso) {

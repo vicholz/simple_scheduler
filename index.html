@@ -26,13 +26,14 @@
       </div>
     </div>
     <nav class="app-nav" aria-label="Primary">
-      <button type="button" class="nav-btn is-active" data-view="people">People</button>
+      <button type="button" class="nav-btn is-active" data-view="calendar">Calendar</button>
+      <button type="button" class="nav-btn" data-view="people">People</button>
       <button type="button" class="nav-btn" data-view="pools">Pools</button>
       <button type="button" class="nav-btn" data-view="schedules">Schedules</button>
-      <button type="button" class="nav-btn" data-view="calendar">Calendar</button>
       <button type="button" class="nav-btn" data-view="data">Data</button>
     </nav>
     <div class="header-actions">
+      <button type="button" class="btn btn-secondary" id="btn-share" title="Copy a link to the active schedule">Share</button>
       <a href="#demo" class="btn btn-secondary" id="btn-demo" title="Load sample people, pools, and schedules">Demo</a>
     </div>
   </header>
@@ -44,7 +45,7 @@
 
   <main id="main" class="app-main">
     <!-- People -->
-    <section id="view-people" class="view is-active" aria-labelledby="people-heading">
+    <section id="view-people" class="view" aria-labelledby="people-heading" hidden>
       <div class="view-intro">
         <h2 id="people-heading">People</h2>
         <p>Add everyone who can appear on a schedule. Group them into pools next.</p>
@@ -299,10 +300,14 @@
     </section>
 
     <!-- Calendar -->
-    <section id="view-calendar" class="view" aria-labelledby="calendar-heading" hidden>
+    <section id="view-calendar" class="view is-active" aria-labelledby="calendar-heading">
       <div class="view-intro">
         <h2 id="calendar-heading">Calendar</h2>
-        <p>Upcoming assignments across every schedule.</p>
+        <p>Upcoming assignments across every schedule. Each one can be added to Google Calendar on its own. To add them all, download an ICS file and import it. This site cannot host a subscribe link, because the schedule stays in this browser.</p>
+      </div>
+      <div class="data-actions">
+        <button type="button" class="btn btn-secondary" id="btn-google-ics">Download ICS and open Google import</button>
+        <button type="button" class="btn btn-ghost" id="btn-google-insert" hidden>Add upcoming events to my Google Calendar</button>
       </div>
       <div id="calendar-list" class="calendar-list"></div>
       <p id="calendar-empty" class="empty-hint">Nothing scheduled yet. Create a schedule and generate assignments.</p>
@@ -322,6 +327,14 @@
         <button type="button" class="btn btn-secondary" id="btn-export-ics">Export ICS</button>
         <button type="button" class="btn btn-danger" id="btn-reset">Reset all</button>
       </div>
+
+      <fieldset class="import-box">
+        <legend>Google Calendar</legend>
+        <p class="hint">No setup is required for the per-event links or an ICS import. Direct upload uses Google Identity Services in this browser and needs an OAuth client ID you create (Web application) with this site’s address as an authorized JavaScript origin. Scope: <code>https://www.googleapis.com/auth/calendar.events</code>. Leave this blank to skip that.</p>
+        <label class="block-label" for="google-client-id">OAuth client ID <span class="opt">(optional)</span></label>
+        <input id="google-client-id" type="text" maxlength="200" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" />
+        <button type="button" class="btn btn-secondary" id="btn-save-google-id">Save client ID</button>
+      </fieldset>
 
       <fieldset class="import-box">
         <legend>Import</legend>

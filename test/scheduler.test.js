@@ -18,6 +18,8 @@ import {
 } from "../js/schedule.js";
 import { applyTitleTemplate, unknownTitleTokens, DEFAULT_TITLE_TEMPLATE } from "../js/title.js";
 import { exportIcs, importIcs } from "../js/ics.js";
+import { compressToBase64, decompressFromBase64, shareBundle } from "../js/share.js";
+import { googleCalendarTemplateUrl } from "../js/google.js";
 
 function person(id, name) {
   return { id, name, notes: "" };
@@ -410,7 +412,7 @@ test("whole-month assignments export and import as multi-day events", () => {
 });
 
 test("calendar titles use a safe token template", () => {
-  assert.equal(DEFAULT_TITLE_TEMPLATE, "${name}");
+  assert.equal(DEFAULT_TITLE_TEMPLATE, "${name} · ${people}");
   assert.equal(applyTitleTemplate("${name} — ${person}", { name: "Duty", person: "Alice" }), "Duty — Alice");
   assert.equal(applyTitleTemplate("${name} ${nope}", { name: "Duty" }), "Duty ${nope}");
   assert.deepEqual(unknownTitleTokens("${name} ${nope} ${name}"), ["nope"]);
@@ -454,4 +456,78 @@ test("calendar titles use a safe token template", () => {
     eventTitle(migrated, custom, schedule.assignments[0], 1),
     "Saturday Saturday host: Alice (1) #1"
   );
+
+  const upgraded = normalizeState({
+    people: [{ id: "a", name: "Alice" }],
+    schedules: [
+      {
+        id: "s",
+        name: "Duty",
+        titleTemplate: "${name}",
+        startDate: "2026-01-03",
+        assignments: [{ date: "2026-01-03", personIds: ["a"] }],
+      },
+    ],
+  });
+  assert.equal(upgraded.schedules[0].titleTemplate, "${name} · ${people}");
+  assert.equal(allEvents(upgraded)[0].title, "Duty · Alice");
+
+  const customKept = normalizeState({
+    schedules: [
+      {
+        id: "s",
+        name: "Duty",
+        titleTemplate: "${name} — ${person}",
+        startDate: "2026-01-03",
+      },
+    ],
+  });
+  assert.equal(customKept.schedules[0].titleTemplate, "${name} — ${person}");
+});
+
+test("share links round-trip one schedule and its people", async () => {
+  const state = normalizeState({
+    people: [
+      { id: "a", name: "Alice" },
+      { id: "z", name: "Zoe" },
+    ],
+    pools: [{ id: "p", name: "Hosts", isDefault: true, personIds: ["a"] }],
+    schedules: [
+      {
+        id: "s",
+        name: "Duty",
+        poolIds: ["p"],
+        useDefaultPool: true,
+        startDate: "2026-01-03",
+        assignments: [{ date: "2026-01-03", personIds: ["a"] }],
+      },
+    ],
+  });
+  const bundle = shareBundle(state, state.schedules[0]);
+  assert.deepEqual(bundle.people.map((person) => person.id), ["a"]);
+  assert.equal(bundle.pools[0].id, "p");
+  const packed = await compressToBase64(bundle);
+  assert.equal(packed.includes("+"), false);
+  assert.equal(packed.includes("/"), false);
+  const back = await decompressFromBase64(packed);
+  assert.equal(back.schedule.name, "Duty");
+  assert.equal(back.people[0].name, "Alice");
+});
+
+test("Google Calendar template links cover the whole occurrence", () => {
+  const url = new URL(
+    googleCalendarTemplateUrl({
+      title: "Duty · Alice",
+      date: "2026-04-01",
+      endDate: "2026-04-30",
+      details: "Opens up",
+    })
+  );
+  assert.equal(url.searchParams.get("action"), "TEMPLATE");
+  assert.equal(url.searchParams.get("dates"), "20260401/20260501");
+  assert.equal(url.searchParams.get("text"), "Duty · Alice");
+  const oneDay = new URL(
+    googleCalendarTemplateUrl({ title: "Duty", date: "2026-12-05", endDate: "2026-12-05" })
+  );
+  assert.equal(oneDay.searchParams.get("dates"), "20261205/20261206");
 });
