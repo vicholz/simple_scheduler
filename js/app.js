@@ -736,11 +736,8 @@ function onGoogleIcsImport() {
 }
 
 async function onShare() {
-  const schedule = activeSchedule() || state.data.schedules[0];
-  if (!schedule) {
-    alert("Create a schedule before sharing.");
-    return;
-  }
+  const schedule = activeSchedule();
+  if (!schedule) return;
   try {
     const packed = await compressToBase64(shareBundle(state.data, schedule));
     const url = new URL(location.href);
@@ -1145,9 +1142,11 @@ function renderSchedules() {
   const empty = $("#schedules-empty");
   select.replaceChildren();
 
+  const share = $("#btn-share");
   if (!state.data.schedules.length) {
     workspace.hidden = true;
     empty.hidden = false;
+    if (share) share.disabled = true;
     return;
   }
   empty.hidden = true;
@@ -1156,6 +1155,7 @@ function renderSchedules() {
   if (!state.activeScheduleId || !activeSchedule()) {
     state.activeScheduleId = state.data.schedules[0].id;
   }
+  if (share) share.disabled = !activeSchedule();
 
   for (const s of state.data.schedules) {
     const opt = document.createElement("option");
