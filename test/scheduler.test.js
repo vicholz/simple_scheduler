@@ -187,6 +187,46 @@ test("the default pool alone schedules its members", () => {
   assert.ok(rows.every((row) => row.personIds.length === 1));
 });
 
+test("someone saved as an extra and in the pool is counted once", () => {
+  const state = normalizeState({
+    people: [
+      { id: "a", name: "Alice" },
+      { id: "b", name: "Bob" },
+      { id: "z", name: "Zoe" },
+    ],
+    pools: [{ id: "p", name: "Hosts", isDefault: true, personIds: ["a", "b"] }],
+    eventTypes: [{ id: "t", name: "Host", color: "#111" }],
+    schedules: [
+      {
+        id: "s",
+        name: "Duty",
+        eventTypeId: "t",
+        frequency: "weekly",
+        weekday: 6,
+        poolIds: ["p"],
+        personIds: ["a", "z", "a"],
+        useDefaultPool: true,
+        startDate: "2026-01-03",
+        horizonMonths: 1,
+        slotsPerOccurrence: 1,
+        rotationUnit: "occurrence",
+      },
+    ],
+  });
+  assert.deepEqual(state.schedules[0].personIds, ["z"]);
+  const people = peopleForSchedule(state, state.schedules[0]);
+  assert.deepEqual(
+    people.map((p) => p.id),
+    ["a", "b", "z"]
+  );
+  assert.equal(new Set(people.map((p) => p.id)).size, people.length);
+  assert.equal(describeEligibility(state, state.schedules[0]).people.length, 3);
+  const filled = autoAssignSchedule(state, "s", { refill: true });
+  const order = filled.schedules[0].assignments.map((row) => row.personIds[0]);
+  assert.deepEqual(order.slice(0, 4), ["a", "b", "z", "a"]);
+  assert.ok(order.every((id) => ["a", "b", "z"].includes(id)));
+});
+
 test("an empty default pool is why extra people are still needed", () => {
   const state = stateWith({
     pools: [{ id: "pool-default", name: "Weekend hosts", isDefault: true, personIds: [] }],
