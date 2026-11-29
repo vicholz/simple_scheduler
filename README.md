@@ -4,6 +4,8 @@ Browser-only people scheduler. Vanilla HTML, CSS, and JavaScript — no build st
 
 **Live:** [https://vicholz.github.io/simple_scheduler/](https://vicholz.github.io/simple_scheduler/)
 
+The header shows **Version** plus the short hash of the latest commit on `main`, linked to that commit. It is loaded from the GitHub commits API when the page opens, the same way the other GitHub Pages apps do. There is no package version and no release tag. The data-file `version` field is separate: it is the saved-schedule format, not the label in the header.
+
 ## Features
 
 - **People** — add, rename, and remove everyone who can be scheduled. Enter in the name box adds someone and keeps the cursor there for the next name. Opening the People tab focuses that box. A rename shows up on every schedule and assignment. Removing someone takes them off pools and assignments, and leaves the date with whoever is still on it.

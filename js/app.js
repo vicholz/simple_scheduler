@@ -29,8 +29,6 @@ import {
 } from "./schedule.js";
 import { exportIcs, importIcs } from "./ics.js";
 
-const APP_REPO = "vicholz/simple_scheduler";
-
 const state = {
   data: loadState(),
   view: "people",
@@ -91,7 +89,6 @@ function init() {
   maybeLoadDemo();
   render();
   if (state.view === "people") focusPersonInput();
-  loadAppVersion();
 }
 
 function initSpanUnits() {
@@ -1549,29 +1546,6 @@ function formatMonth(ym) {
   const [y, m] = ym.split("-").map(Number);
   const d = new Date(y, m - 1, 1);
   return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
-}
-
-function loadAppVersion() {
-  fetch("https://api.github.com/repos/" + APP_REPO + "/commits/main")
-    .then((res) => {
-      if (!res.ok) throw new Error(res.status);
-      return res.json();
-    })
-    .then((commit) => {
-      if (!commit.sha) return;
-      const el = $("#app-version");
-      if (!el) return;
-      el.replaceChildren();
-      el.append("Version ");
-      const a = document.createElement("a");
-      a.href = "https://github.com/" + APP_REPO + "/commit/" + commit.sha;
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.textContent = commit.sha.slice(0, 7);
-      el.appendChild(a);
-      el.hidden = false;
-    })
-    .catch(() => {});
 }
 
 init();
