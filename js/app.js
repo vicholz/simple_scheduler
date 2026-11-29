@@ -17,6 +17,7 @@ import {
   removePerson,
   defaultPool,
   todayIso,
+  DEFAULT_SCHEDULE_COLOR,
 } from "./store.js";
 import {
   generateSpans,
@@ -26,8 +27,10 @@ import {
   frequencyLabel,
   rotationPhrase,
   applyPeopleToSpan,
+  eventTitle,
 } from "./schedule.js";
 import { exportIcs, importIcs } from "./ics.js";
+import { DEFAULT_TITLE_TEMPLATE, unknownTitleTokens } from "./title.js";
 
 const state = {
   data: loadState(),
@@ -36,7 +39,6 @@ const state = {
   status: "",
   editingPersonId: null,
   editingPoolId: null,
-  editingTypeId: null,
 };
 
 const els = {};
@@ -134,9 +136,6 @@ function bindGlobal() {
   // Pools
   $("#pool-form").addEventListener("submit", onAddPool);
 
-  // Event types
-  $("#etype-form").addEventListener("submit", onAddEventType);
-
   // Schedules
   $("#btn-new-schedule").addEventListener("click", onNewSchedule);
   $("#btn-delete-schedule").addEventListener("click", onDeleteSchedule);
@@ -207,23 +206,18 @@ function loadDemo(force) {
     personIds: [diego.id, emma.id, farah.id, alice.id],
   };
 
-  const types = [
-    { id: uid("etype"), name: "Host", color: "#2f6f5e", description: "Opens the room and locks up" },
-    { id: uid("etype"), name: "On-call", color: "#b45a2a", description: "Answers urgent calls" },
-    { id: uid("etype"), name: "All-hands", color: "#3d5a80", description: "" },
-  ];
-
   const start = todayIso();
   let data = {
     version: 1,
     people: [alice, bob, cara, diego, emma, farah],
     pools: [hosts, oncall],
-    eventTypes: types,
     schedules: [
       {
         id: uid("sched"),
         name: "Saturday host",
-        eventTypeId: types[0].id,
+        description: "Opens the room and locks up",
+        color: "#2f6f5e",
+        titleTemplate: "${name} — ${person}",
         frequency: "weekly",
         poolIds: [hosts.id],
         personIds: [],
@@ -249,7 +243,9 @@ function loadDemo(force) {
       {
         id: uid("sched"),
         name: "Primary on-call",
-        eventTypeId: types[1].id,
+        description: "Answers urgent calls",
+        color: "#b45a2a",
+        titleTemplate: "${name}",
         frequency: "twice_monthly",
         poolIds: [oncall.id],
         personIds: [],
@@ -275,7 +271,9 @@ function loadDemo(force) {
       {
         id: uid("sched"),
         name: "Seasonal kickoff",
-        eventTypeId: types[2].id,
+        description: "",
+        color: "#3d5a80",
+        titleTemplate: "${name}",
         frequency: "seasonally",
         poolIds: [],
         personIds: [alice.id, diego.id, emma.id],
@@ -301,7 +299,9 @@ function loadDemo(force) {
       {
         id: uid("sched"),
         name: "Second Tuesday briefing",
-        eventTypeId: types[2].id,
+        description: "",
+        color: "#3d5a80",
+        titleTemplate: "${name}",
         frequency: "monthly",
         poolIds: [],
         personIds: [],
@@ -327,7 +327,9 @@ function loadDemo(force) {
       {
         id: uid("sched"),
         name: "Month-long coverage",
-        eventTypeId: types[0].id,
+        description: "Opens the room and locks up",
+        color: "#2f6f5e",
+        titleTemplate: "${name}",
         frequency: "monthly",
         poolIds: [],
         personIds: [],
@@ -463,61 +465,6 @@ function onTogglePoolMember(poolId, personId, checked) {
   commit({ ...state.data, pools });
 }
 
-/* ---------- Event types ---------- */
-
-function onAddEventType(e) {
-  e.preventDefault();
-  const name = $("#etype-name").value.trim();
-  const color = $("#etype-color").value || "#2f6f5e";
-  const description = $("#etype-desc").value.trim();
-  if (!name) return;
-  const eventTypes = [
-    ...state.data.eventTypes,
-    { id: uid("etype"), name, color, description },
-  ];
-  $("#etype-name").value = "";
-  $("#etype-desc").value = "";
-  commit({ ...state.data, eventTypes }, `Event type “${name}” added.`);
-}
-
-function onSaveEventType(id, fields) {
-  const name = String(fields.name || "").trim();
-  if (!name) return;
-  state.editingTypeId = null;
-  commit(
-    {
-      ...state.data,
-      eventTypes: state.data.eventTypes.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              name,
-              description: String(fields.description || "").trim(),
-              color: fields.color || t.color,
-            }
-          : t
-      ),
-    },
-    "Event type updated. Existing events of this type show the new name."
-  );
-}
-
-function onDeleteEventType(id) {
-  if (state.data.eventTypes.length <= 1) {
-    alert("Keep at least one event type.");
-    return;
-  }
-  const type = state.data.eventTypes.find((t) => t.id === id);
-  if (!type) return;
-  if (!confirm(`Delete event type “${type.name}”?`)) return;
-  const eventTypes = state.data.eventTypes.filter((t) => t.id !== id);
-  const fallback = eventTypes[0].id;
-  const schedules = state.data.schedules.map((s) =>
-    s.eventTypeId === id ? { ...s, eventTypeId: fallback } : s
-  );
-  commit({ ...state.data, eventTypes, schedules }, "Event type deleted.");
-}
-
 /* ---------- Schedules ---------- */
 
 function onNewSchedule() {
@@ -526,7 +473,9 @@ function onNewSchedule() {
   const schedule = {
     id: uid("sched"),
     name: name.trim(),
-    eventTypeId: state.data.eventTypes[0]?.id || "",
+    description: "",
+    color: DEFAULT_SCHEDULE_COLOR,
+    titleTemplate: DEFAULT_TITLE_TEMPLATE,
     frequency: "weekly",
     poolIds: [],
     personIds: [],
@@ -592,7 +541,9 @@ function readScheduleForm() {
   return {
     ...s,
     name: form.schedName.value.trim() || s.name,
-    eventTypeId: form.eventTypeId.value,
+    description: form.schedDescription.value.trim(),
+    color: form.schedColor.value || DEFAULT_SCHEDULE_COLOR,
+    titleTemplate: form.titleTemplate.value.trim() || DEFAULT_TITLE_TEMPLATE,
     frequency: form.frequency.value,
     slotsPerOccurrence: Math.max(1, Number(form.slotsPerOccurrence.value) || 1),
     startDate: form.startDate.value || s.startDate,
@@ -1058,97 +1009,6 @@ function renderPools() {
     article.appendChild(members);
     list.appendChild(article);
   }
-
-  const etList = $("#etype-list");
-  etList.replaceChildren();
-  for (const type of state.data.eventTypes) {
-    const li = document.createElement("li");
-    li.className = "row-card";
-    const main = document.createElement("div");
-    main.className = "row-main";
-    if (state.editingTypeId === type.id) {
-      const editor = document.createElement("div");
-      editor.className = "inline-edit";
-      const color = document.createElement("input");
-      color.type = "color";
-      color.value = type.color || "#2f6f5e";
-      color.title = "Color";
-      const name = document.createElement("input");
-      name.type = "text";
-      name.maxLength = 60;
-      name.value = type.name;
-      name.setAttribute("aria-label", "Event type name");
-      const description = document.createElement("input");
-      description.type = "text";
-      description.maxLength = 200;
-      description.value = type.description || "";
-      description.placeholder = "Optional description";
-      description.className = "edit-wide";
-      description.setAttribute("aria-label", "Event type description");
-      const save = document.createElement("button");
-      save.type = "button";
-      save.className = "btn btn-primary btn-sm";
-      save.textContent = "Save";
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "btn btn-ghost btn-sm";
-      cancel.textContent = "Cancel";
-      const saveEdit = () =>
-        onSaveEventType(type.id, {
-          name: name.value,
-          description: description.value,
-          color: color.value,
-        });
-      save.addEventListener("click", saveEdit);
-      name.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          saveEdit();
-        }
-      });
-      cancel.addEventListener("click", () => {
-        state.editingTypeId = null;
-        render();
-      });
-      editor.append(color, name, description, save, cancel);
-      main.appendChild(editor);
-    } else {
-      const swatch = document.createElement("span");
-      swatch.className = "swatch";
-      swatch.style.background = type.color;
-      const title = document.createElement("span");
-      title.className = "row-title";
-      title.textContent = type.name;
-      main.append(swatch, title);
-      if (type.description) {
-        const sub = document.createElement("span");
-        sub.className = "row-sub";
-        sub.textContent = type.description;
-        main.appendChild(sub);
-      }
-    }
-    const actions = document.createElement("div");
-    actions.className = "row-actions";
-    if (state.editingTypeId !== type.id) {
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "btn btn-ghost btn-sm";
-      edit.textContent = "Edit";
-      edit.addEventListener("click", () => {
-        state.editingTypeId = type.id;
-        render();
-      });
-      actions.appendChild(edit);
-    }
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "btn btn-danger btn-sm";
-    del.textContent = "Delete";
-    del.addEventListener("click", () => onDeleteEventType(type.id));
-    actions.appendChild(del);
-    li.append(main, actions);
-    etList.appendChild(li);
-  }
 }
 
 function renderSchedules() {
@@ -1180,6 +1040,9 @@ function renderSchedules() {
   const s = activeSchedule();
   const form = $("#schedule-form");
   form.schedName.value = s.name;
+  form.schedDescription.value = s.description || "";
+  form.schedColor.value = s.color || DEFAULT_SCHEDULE_COLOR;
+  form.titleTemplate.value = s.titleTemplate || DEFAULT_TITLE_TEMPLATE;
   form.slotsPerOccurrence.value = s.slotsPerOccurrence;
   form.startDate.value = s.startDate;
   form.endDate.value = s.endDate || "";
@@ -1213,23 +1076,9 @@ function renderSchedules() {
     defText.textContent = "Default pool (none marked yet)";
   }
 
-  const et = form.eventTypeId;
-  et.replaceChildren();
-  for (const t of state.data.eventTypes) {
-    const opt = document.createElement("option");
-    opt.value = t.id;
-    opt.textContent = t.name;
-    if (t.description) opt.title = t.description;
-    if (t.id === s.eventTypeId) opt.selected = true;
-    et.appendChild(opt);
-  }
-  const typeNote = $("#event-type-note");
-  const selectedType = state.data.eventTypes.find((t) => t.id === et.value);
-  if (typeNote) typeNote.textContent = selectedType?.description || "";
-  et.onchange = () => {
-    const type = state.data.eventTypes.find((t) => t.id === et.value);
-    if (typeNote) typeNote.textContent = type?.description || "";
-  };
+  form.titleTemplate.oninput = refreshTitlePreview;
+  form.schedName.oninput = refreshTitlePreview;
+  form.schedDescription.oninput = refreshTitlePreview;
 
   // Season checkboxes
   const seasonBox = $("#season-months");
@@ -1453,6 +1302,37 @@ function refreshEligibility() {
     coveredNote.hidden = hiddenCount === 0 || shownCount > 0;
   }
   refreshSpanPeople(summary.people);
+  refreshTitlePreview();
+}
+
+function refreshTitlePreview() {
+  const draft = readScheduleForm();
+  const preview = $("#title-preview");
+  const warning = $("#title-warning");
+  if (!draft || !preview) return;
+  const spans = generateSpans(draft);
+  const span = spans[0];
+  const people = peopleForSchedule(state.data, draft);
+  const sampleIds = (draft.assignments.find((row) => row.personIds?.length)?.personIds || people.map((person) => person.id)).slice(
+    0,
+    draft.slotsPerOccurrence || 1
+  );
+  const date = span?.date || draft.startDate;
+  const endDate = span?.endDate || date;
+  const title = eventTitle(
+    state.data,
+    draft,
+    { date, endDate, personIds: sampleIds },
+    1
+  );
+  preview.textContent = title ? `Preview: ${title}` : "Preview: (empty)";
+  const unknown = unknownTitleTokens(draft.titleTemplate);
+  if (warning) {
+    warning.hidden = unknown.length === 0;
+    warning.textContent = unknown.length
+      ? `Unknown ${unknown.map((token) => "${" + token + "}").join(", ")} left as written.`
+      : "";
+  }
 }
 
 function refreshSpanPeople(people) {
@@ -1511,7 +1391,7 @@ function renderCalendar() {
     item.querySelector(".cal-date").textContent = ev.endDate
       ? `${formatDisplayDate(ev.date)} – ${formatDisplayDate(ev.endDate)}`
       : formatDisplayDate(ev.date);
-    item.querySelector(".cal-title").textContent = `${ev.eventTypeName} · ${ev.scheduleName}`;
+    item.querySelector(".cal-title").textContent = ev.title || ev.scheduleName;
     const when = ev.when || frequencyLabel(ev.frequency);
     item.querySelector(".cal-meta").textContent =
       ev.rotation && ev.rotation !== "Rotates every occurrence" ? `${when} · ${ev.rotation}` : when;
@@ -1522,7 +1402,7 @@ function renderCalendar() {
 }
 
 function renderData() {
-  $("#data-summary").textContent = `${state.data.people.length} people · ${state.data.pools.length} pools · ${state.data.schedules.length} schedules · ${state.data.eventTypes.length} event types`;
+  $("#data-summary").textContent = `${state.data.people.length} people · ${state.data.pools.length} pools · ${state.data.schedules.length} schedules`;
 }
 
 function formatDisplayDate(iso) {

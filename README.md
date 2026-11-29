@@ -11,8 +11,8 @@ The header shows **Version** plus the short hash of the latest commit on `main`,
 - **People** — add, rename, and remove everyone who can be scheduled. Enter in the name box adds someone and keeps the cursor there for the next name. Opening the People tab focuses that box. A rename shows up on every schedule and assignment. Removing someone takes them off pools and assignments, and leaves the date with whoever is still on it.
 - **Status** — confirmation messages sit over the page, close with the ×, and disappear on their own after 10 seconds. They do not move the page.
 - **Pools** — reusable groups. Check people to add them, uncheck to remove them. Rename a pool in place. Mark one pool as the **default**.
-- **Event types** — name, color, and an optional description. Editing the name or description updates every existing event of that type. You can still **avoid scheduling the same person for the same event type twice in a row**.
-- **Schedules** — weekly, 2× / month, monthly, quarterly, seasonally, or yearly
+- **Schedules** — weekly, 2× / month, monthly, quarterly, seasonally, or yearly. Each schedule has its own name, color, optional description, and calendar title. There is no separate event type.
+- **Calendar title** — a per-schedule template. The default is `${name}`, which shows the schedule name. Older files that had an event type keep a title like `Host · ${name}` so the calendar still reads the way it used to. The same title is the ICS summary.
 - **Monthly patterns** — a day of the month (the 15th), a weekday (the 2nd Tuesday, the last Friday), or the **whole month**
 - **Default pool** — check it on a schedule and its members are eligible. Extra people are optional, and only for someone who is not already in a checked pool.
 - **Rotation** — every occurrence, or the same people for any number of days, weeks, months, quarters, seasons, or years, then the next people in the pool
@@ -20,7 +20,28 @@ The header shows **Version** plus the short hash of the latest commit on `main`,
 - **Calendar** — upcoming assignments across every schedule, including multi-day spans
 - **Import / export** — JSON (replace or merge) and calendar **ICS**
 
-Older saved data still loads. Schedules that predate these options stay a single day of the month, rotate every occurrence, and do not use the default pool until you turn that on.
+Older saved data still loads. Schedules that predate these options stay a single day of the month, rotate every occurrence, and do not use the default pool until you turn that on. Saved event types are not edited anymore: the type name is folded into that schedule’s calendar title (`Host · ${name}`), and its description and color move onto the schedule. After that, the type list is dropped.
+
+## Calendar event title
+
+Each schedule has a **Calendar event title** template. Placeholders use `${token}` and are filled in for the calendar and the ICS summary. The app does not evaluate the text as JavaScript. A token it does not know is left as `${token}`, and the form says so.
+
+| Token | Meaning |
+| --- | --- |
+| `${name}` | Schedule name |
+| `${people}` | Assigned people, comma-separated |
+| `${person}`, `${first}` | First assigned person |
+| `${count}` | How many people are assigned |
+| `${date}` | Start date, `YYYY-MM-DD` |
+| `${endDate}` | End date, or the start date for one day |
+| `${weekday}` | Weekday of the start date |
+| `${month}` | Month name |
+| `${year}` | Year |
+| `${pool}` | Pools on this schedule |
+| `${description}` | Schedule description |
+| `${index}`, `${occurrence}` | 1-based occurrence number |
+
+The default for a new schedule is `${name}`. A live preview sits under the field.
 
 ## Default pool
 

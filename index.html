@@ -58,43 +58,20 @@
       <p id="people-empty" class="empty-hint">No people yet. Add names above.</p>
     </section>
 
-    <!-- Pools + event types -->
+    <!-- Pools -->
     <section id="view-pools" class="view" aria-labelledby="pools-heading" hidden>
       <div class="view-intro">
-        <h2 id="pools-heading">Pools &amp; event types</h2>
-        <p>Pools are reusable groups. Mark one as the default so a schedule can use it without picking people again. Event types can be renamed, and an optional description shows on the calendar.</p>
+        <h2 id="pools-heading">Pools</h2>
+        <p>Pools are reusable groups. Mark one as the default so a schedule can use it without picking people again.</p>
       </div>
 
-      <div class="split-panels">
-        <div>
-          <h3 class="panel-title">Pools</h3>
-          <form id="pool-form" class="inline-form" autocomplete="off">
-            <label class="sr-only" for="pool-name">Pool name</label>
-            <input id="pool-name" type="text" maxlength="80" placeholder="New pool name…" required />
-            <button type="submit" class="btn btn-primary">Add pool</button>
-          </form>
-          <div id="pools-list" class="pools-list"></div>
-          <p id="pools-empty" class="empty-hint">No pools yet.</p>
-        </div>
-
-        <div>
-          <h3 class="panel-title">Event types</h3>
-          <form id="etype-form" class="etype-form" autocomplete="off">
-            <div class="inline-form">
-              <label class="sr-only" for="etype-name">Event type</label>
-              <input id="etype-name" type="text" maxlength="60" placeholder="e.g. Host, On-call…" required />
-              <label class="sr-only" for="etype-color">Color</label>
-              <input id="etype-color" type="color" value="#2f6f5e" title="Color" />
-              <button type="submit" class="btn btn-primary">Add</button>
-            </div>
-            <label class="block-label" for="etype-desc">
-              Description <span class="opt">(optional)</span>
-              <input id="etype-desc" type="text" maxlength="200" placeholder="Shown on the calendar for events of this type" />
-            </label>
-          </form>
-          <ul id="etype-list" class="stack-list"></ul>
-        </div>
-      </div>
+      <form id="pool-form" class="inline-form" autocomplete="off">
+        <label class="sr-only" for="pool-name">Pool name</label>
+        <input id="pool-name" type="text" maxlength="80" placeholder="New pool name…" required />
+        <button type="submit" class="btn btn-primary">Add pool</button>
+      </form>
+      <div id="pools-list" class="pools-list"></div>
+      <p id="pools-empty" class="empty-hint">No pools yet.</p>
     </section>
 
     <!-- Schedules -->
@@ -122,9 +99,8 @@
               <input name="schedName" type="text" maxlength="100" required />
             </label>
             <label>
-              Event type
-              <select name="eventTypeId"></select>
-              <span id="event-type-note" class="hint"></span>
+              Color
+              <input name="schedColor" type="color" value="#2f6f5e" title="Calendar color" />
             </label>
             <label>
               Frequency
@@ -157,8 +133,19 @@
             <p id="rotation-hint" class="hint span-2"></p>
             <label class="check-line span-2">
               <input name="avoidConsecutive" type="checkbox" />
-              Avoid scheduling the same person for this event type twice in a row
+              Avoid scheduling the same person twice in a row
             </label>
+            <label class="span-2">
+              Description <span class="opt">(optional)</span>
+              <input name="schedDescription" type="text" maxlength="200" placeholder="Shown under the calendar title" />
+            </label>
+            <label class="span-2">
+              Calendar event title
+              <input name="titleTemplate" type="text" maxlength="240" spellcheck="false" aria-describedby="title-tokens title-preview" />
+            </label>
+            <p id="title-tokens" class="hint span-2">Use ${name}, ${people}, ${person}, ${first}, ${count}, ${date}, ${endDate}, ${weekday}, ${month}, ${year}, ${pool}, ${description}, ${index}, or ${occurrence}. Unknown tokens are left as written.</p>
+            <p id="title-preview" class="hint span-2"></p>
+            <p id="title-warning" class="hint span-2" hidden></p>
           </div>
 
           <div class="freq-options">

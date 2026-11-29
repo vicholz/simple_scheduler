@@ -1,5 +1,6 @@
 import { uid } from "./id.js";
 import { isIsoDate, toIsoDate, parseIsoDate } from "./store.js";
+import { eventTitle, generateSpans } from "./schedule.js";
 
 /**
  * Export all schedule assignments as an iCalendar (.ics) file body.
@@ -15,23 +16,20 @@ export function exportIcs(state) {
   ];
 
   const peopleById = new Map(state.people.map((p) => [p.id, p]));
-  const typeById = new Map(state.eventTypes.map((t) => [t.id, t]));
   const stamp = formatStamp(new Date());
 
   for (const schedule of state.schedules) {
-    const type = typeById.get(schedule.eventTypeId);
+    const spans = generateSpans(schedule);
+    const indexByDate = new Map(spans.map((span, index) => [span.date, index + 1]));
     for (const a of schedule.assignments || []) {
       if (!isIsoDate(a.date)) continue;
       const names = (a.personIds || [])
         .map((id) => peopleById.get(id)?.name)
         .filter(Boolean);
-      const summary = `${type?.name || "Event"}: ${schedule.name}${
-        names.length ? ` — ${names.join(", ")}` : ""
-      }`;
+      const summary = eventTitle(state, schedule, a, indexByDate.get(a.date) || 1);
       const description = [
         `Schedule: ${schedule.name}`,
-        `Event type: ${type?.name || "Event"}`,
-        type?.description ? `Details: ${type.description}` : "",
+        schedule.description ? `Details: ${schedule.description}` : "",
         names.length ? `People: ${names.join(", ")}` : "People: (unassigned)",
         `simple_scheduler id: ${schedule.id}`,
       ]
@@ -47,7 +45,7 @@ export function exportIcs(state) {
       lines.push(`DTEND;VALUE=DATE:${compactDate(dtEnd)}`);
       lines.push(`SUMMARY:${escapeText(summary)}`);
       lines.push(`DESCRIPTION:${escapeText(description)}`);
-      lines.push(`CATEGORIES:${escapeText(type?.name || "Event")}`);
+      lines.push(`CATEGORIES:${escapeText(schedule.name)}`);
       lines.push("END:VEVENT");
     }
   }
@@ -72,8 +70,6 @@ export function importIcs(icsText, currentState) {
 
   const people = [...currentState.people];
   const peopleByName = new Map(people.map((p) => [p.name.toLowerCase(), p]));
-  const eventTypes = [...currentState.eventTypes];
-  const typeByName = new Map(eventTypes.map((t) => [t.name.toLowerCase(), t]));
   const schedulesByKey = new Map();
 
   // Seed existing schedules keyed by name.
@@ -87,14 +83,6 @@ export function importIcs(icsText, currentState) {
     const date = ev.date;
     if (!date) continue;
 
-    const typeName = (ev.category || "Imported").trim() || "Imported";
-    let type = typeByName.get(typeName.toLowerCase());
-    if (!type) {
-      type = { id: uid("etype"), name: typeName, color: pickColor(eventTypes.length) };
-      eventTypes.push(type);
-      typeByName.set(typeName.toLowerCase(), type);
-    }
-
     const scheduleName = (ev.scheduleName || ev.summary || "Imported schedule").trim();
     const key = scheduleName.toLowerCase();
     let schedule = schedulesByKey.get(key);
@@ -102,7 +90,9 @@ export function importIcs(icsText, currentState) {
       schedule = {
         id: uid("sched"),
         name: scheduleName,
-        eventTypeId: type.id,
+        description: ev.details || "",
+        color: "#2f6f5e",
+        titleTemplate: "${name}",
         frequency: "monthly",
         poolIds: [],
         personIds: [],
@@ -128,7 +118,7 @@ export function importIcs(icsText, currentState) {
       schedulesByKey.set(key, schedule);
     }
 
-    if (ev.details && !type.description) type.description = ev.details;
+    if (ev.details && !schedule.description) schedule.description = ev.details;
 
     const personIds = [];
     for (const name of ev.peopleNames) {
@@ -145,7 +135,6 @@ export function importIcs(icsText, currentState) {
     }
 
     schedule.slotsPerOccurrence = Math.max(schedule.slotsPerOccurrence, personIds.length || 1);
-    schedule.eventTypeId = type.id;
     if (!schedule.startDate || date < schedule.startDate) schedule.startDate = date;
 
     const existing = schedule.assignments.find((a) => a.date === date);
@@ -165,7 +154,6 @@ export function importIcs(icsText, currentState) {
     state: {
       ...currentState,
       people,
-      eventTypes,
       schedules: [...schedulesByKey.values()],
     },
     stats: { events: imported, people: people.length, schedules: schedulesByKey.size },
@@ -325,7 +313,3 @@ function foldLines(lines) {
   return out;
 }
 
-function pickColor(index) {
-  const palette = ["#2f6f5e", "#b45a2a", "#3d5a80", "#7a4e2d", "#4a6670", "#6b3f5b"];
-  return palette[index % palette.length];
-}
