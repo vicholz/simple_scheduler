@@ -45,7 +45,7 @@ The default for a new schedule is `${name} · ${people}`. A saved template that 
 
 ## Share
 
-**Share** copies a link to the active schedule (or the first one). The link’s `data` parameter is the schedule plus the people and pools it needs, gzip-compressed and encoded as URL-safe base64, the same method as the GitHub Pages app template. Opening the link asks before importing. Other local data stays; matching ids are updated.
+On the Schedules tab, **Share** sits next to New and Delete. It copies a link to the schedule selected there, and it is disabled when none is selected. The link’s `data` parameter is that schedule plus the people and pools it needs, gzip-compressed and encoded as URL-safe base64, the same method as the GitHub Pages app template. Opening the link asks before importing. Other local data stays; matching ids are updated.
 
 JSON and ICS import/export are unchanged.
 
