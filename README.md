@@ -41,7 +41,21 @@ Each schedule has a **Calendar event title** template. Placeholders use `${token
 | `${description}` | Schedule description |
 | `${index}`, `${occurrence}` | 1-based occurrence number |
 
-The default for a new schedule is `${name}`. A live preview sits under the field.
+The default for a new schedule is `${name} · ${people}`. A saved template that is still exactly `${name}` (the previous default, with nothing else added) is updated to that. Any other saved template, including one that kept an old event-type prefix such as `Host · ${name}`, is left as it is. A live preview sits under the field.
+
+## Share
+
+**Share** copies a link to the active schedule (or the first one). The link’s `data` parameter is the schedule plus the people and pools it needs, gzip-compressed and encoded as URL-safe base64, the same method as the GitHub Pages app template. Opening the link asks before importing. Other local data stays; matching ids are updated.
+
+JSON and ICS import/export are unchanged.
+
+## Google Calendar
+
+Each calendar row has **Add to Google Calendar**. That opens Google’s event template for that one occurrence. No account setup and no server are required.
+
+**Download ICS and open Google import** saves the calendar file and opens Google Calendar’s import page. You pick the file there. A subscribe URL is not possible: the schedule is only in this browser, and Google cannot follow a `data:` link.
+
+Optional direct upload: on the Data tab, save an OAuth client ID (Google Cloud, Web application, this site as a JavaScript origin, scope `https://www.googleapis.com/auth/calendar.events`). Then **Add upcoming events to my Google Calendar** signs in with Google Identity Services and inserts the events from this page. Leave the field blank and that button stays hidden.
 
 ## Default pool
 

@@ -1,5 +1,5 @@
 import { uid } from "./id.js";
-import { DEFAULT_TITLE_TEMPLATE } from "./title.js";
+import { DEFAULT_TITLE_TEMPLATE, PREVIOUS_DEFAULT_TITLE_TEMPLATE } from "./title.js";
 
 export const STORAGE_KEY = "simple_scheduler:v1";
 export const APP_VERSION = 3;
@@ -166,10 +166,11 @@ function normalizeColor(value, fallback) {
 }
 
 function migratedTitle(scheduleName, typeName, explicit) {
-  if (typeof explicit === "string" && explicit.trim()) return explicit;
+  const saved = typeof explicit === "string" ? explicit.trim() : "";
+  if (saved && saved !== PREVIOUS_DEFAULT_TITLE_TEMPLATE) return saved;
   const type = String(typeName || "").trim();
   const name = String(scheduleName || "").trim();
-  if (type && type !== name) return `${type.replace(/\$\{/g, "")} · \${name}`;
+  if (!saved && type && type !== name) return `${type.replace(/\$\{/g, "")} · \${name}`;
   return DEFAULT_TITLE_TEMPLATE;
 }
 

@@ -1,6 +1,8 @@
 /** Calendar title templates. Tokens use ${name} syntax. Never eval. */
 
-export const DEFAULT_TITLE_TEMPLATE = "${name}";
+export const DEFAULT_TITLE_TEMPLATE = "${name} · ${people}";
+/** Previous default, upgraded when a saved template was never customized. */
+export const PREVIOUS_DEFAULT_TITLE_TEMPLATE = "${name}";
 
 export const TITLE_TOKENS = [
   { token: "name", label: "Schedule name" },
