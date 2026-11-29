@@ -13,6 +13,7 @@ import {
   mergeStates,
   peopleForSchedule,
   describeEligibility,
+  poolMemberIds,
   removePerson,
   defaultPool,
   todayIso,
@@ -585,7 +586,11 @@ function readScheduleForm() {
     Number(el.value)
   );
   const poolIds = $all('input[name="schedPool"]:checked', form).map((el) => el.value);
-  const personIds = $all('input[name="schedPerson"]:checked', form).map((el) => el.value);
+  const useDefaultPool = Boolean(form.useDefaultPool.checked);
+  const covered = poolMemberIds(state.data, { poolIds, useDefaultPool });
+  const personIds = $all('input[name="schedPerson"]:checked', form)
+    .map((el) => el.value)
+    .filter((id) => !covered.has(id));
 
   return {
     ...s,
@@ -608,7 +613,7 @@ function readScheduleForm() {
     horizonMonths: Math.max(1, Number(form.horizonMonths.value) || 12),
     rotationUnit: form.rotationUnit.value || "occurrence",
     rotationCount: Math.max(1, Number(form.rotationCount.value) || 1),
-    useDefaultPool: Boolean(form.useDefaultPool.checked),
+    useDefaultPool,
     poolIds,
     personIds,
   };
@@ -1443,23 +1448,22 @@ function refreshEligibility() {
     const count = generateSpans(draft).length;
     meta.textContent = `${count} occurrence(s) in horizon · ${summary.people.length} person(s) eligible · ${frequencyLabel(draft)} · ${rotationPhrase(draft)}`;
   }
+  const coveredNote = $("#sched-people-covered");
+  let hiddenCount = 0;
+  let shownCount = 0;
   for (const input of $all('#sched-people input[name="schedPerson"]')) {
-    const via = summary.viaPool.get(input.value);
+    const covered = summary.viaPool.has(input.value);
     const label = input.parentElement;
-    const text = label.querySelector(".choice-text") || label;
-    let tag = text.querySelector(".via-pool");
-    if (via) {
-      label.classList.add("is-included");
-      if (!tag) {
-        tag = document.createElement("span");
-        tag.className = "via-pool";
-        text.appendChild(tag);
-      }
-      tag.textContent = `Already in ${via}`;
-    } else if (tag) {
-      label.classList.remove("is-included");
-      tag.remove();
+    label.hidden = covered;
+    if (covered) {
+      input.checked = false;
+      hiddenCount += 1;
+    } else {
+      shownCount += 1;
     }
+  }
+  if (coveredNote) {
+    coveredNote.hidden = hiddenCount === 0 || shownCount > 0;
   }
   refreshSpanPeople(summary.people);
 }

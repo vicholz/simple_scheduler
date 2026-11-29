@@ -152,7 +152,7 @@ export function normalizeState(input) {
   const schedules = Array.isArray(input.schedules)
     ? input.schedules
         .filter((s) => s && typeof s.name === "string" && s.name.trim())
-        .map((s) => normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes))
+        .map((s) => normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes, pools))
     : [];
 
   return {
@@ -164,7 +164,7 @@ export function normalizeState(input) {
   };
 }
 
-function normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes) {
+function normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes, pools) {
   const freqValues = new Set(FREQUENCIES.map((f) => f.value));
   const frequency = freqValues.has(s.frequency) ? s.frequency : "weekly";
   const eventTypeId =
@@ -185,9 +185,15 @@ function normalizeSchedule(s, peopleIds, poolIds, eventTypeIds, eventTypes) {
     poolIds: Array.isArray(s.poolIds)
       ? s.poolIds.map(String).filter((id) => poolIds.has(id))
       : [],
-    personIds: Array.isArray(s.personIds)
-      ? s.personIds.map(String).filter((id) => peopleIds.has(id))
-      : [],
+    personIds: dedupedPersonIds(
+      {
+        poolIds: Array.isArray(s.poolIds) ? s.poolIds.map(String) : [],
+        personIds: Array.isArray(s.personIds) ? s.personIds.map(String) : [],
+        useDefaultPool: Boolean(s.useDefaultPool),
+      },
+      pools,
+      peopleIds
+    ),
     useDefaultPool: Boolean(s.useDefaultPool),
     slotsPerOccurrence: Math.max(1, Math.min(50, Number(s.slotsPerOccurrence) || 1)),
     startDate: isIsoDate(s.startDate) ? s.startDate : todayIso(),
@@ -268,11 +274,46 @@ export function poolsForSchedule(state, schedule) {
   return (state.pools || []).filter((p) => ids.has(p.id));
 }
 
-export function peopleForSchedule(state, schedule) {
-  const ids = new Set(schedule.personIds || []);
-  for (const pool of poolsForSchedule(state, schedule)) {
-    for (const pid of pool.personIds) ids.add(pid);
+/** Person ids covered by the pools selected on this schedule, including the default pool. */
+export function poolMemberIds(state, schedule) {
+  const ids = new Set();
+  const pools = Array.isArray(state) ? state : (state && state.pools) || [];
+  const byId = new Map(pools.map((pool) => [pool.id, pool]));
+  for (const poolId of schedule.poolIds || []) {
+    const pool = byId.get(poolId);
+    if (!pool) continue;
+    for (const pid of pool.personIds || []) ids.add(pid);
   }
+  if (schedule.useDefaultPool) {
+    const def = pools.find((pool) => pool.isDefault);
+    if (def) {
+      for (const pid of def.personIds || []) ids.add(pid);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Extras are only people who are not already in a selected pool.
+ * Someone saved in both places is kept once, on the pool.
+ */
+export function dedupedPersonIds(schedule, pools, knownIds = null) {
+  const covered = poolMemberIds(pools, schedule);
+  const seen = new Set();
+  const extras = [];
+  for (const id of schedule.personIds || []) {
+    const pid = String(id);
+    if (knownIds && !knownIds.has(pid)) continue;
+    if (covered.has(pid) || seen.has(pid)) continue;
+    seen.add(pid);
+    extras.push(pid);
+  }
+  return extras;
+}
+
+export function peopleForSchedule(state, schedule) {
+  const ids = new Set(dedupedPersonIds(schedule, state.pools));
+  for (const pid of poolMemberIds(state, schedule)) ids.add(pid);
   return state.people.filter((p) => ids.has(p.id)).sort(byName);
 }
 

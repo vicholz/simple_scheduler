@@ -22,7 +22,7 @@ Older saved data still loads. Schedules that predate these options stay a single
 
 ## Default pool
 
-Checking **Default pool** (or any other pool) is enough to fill a schedule. You do not also have to tick those people under Extra people.
+Checking **Default pool** (or any other pool) is enough to fill a schedule. People who are already in a checked pool are hidden from Extra people, and they are stored only once, so the eligible count and the rotation do not list them twice. Uncheck the pool and they show up as extras again.
 
 Someone is left out only when the pool itself has no members. Being on another event does not remove them. If the pool is empty, the schedule says so and tells you to add members or pick extra people.
 
